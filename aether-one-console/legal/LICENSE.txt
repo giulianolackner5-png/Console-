@@ -1,1 +1,8 @@
+LICENCE LOGICIELLE PROPRIÉTAIRE AETHER ONE
+Copyright (c) 2026 Atelier Horizon. Tous droits réservés.
 
+1. AUTORISATION D'EXÉCUTION
+Le détenteur de cette application est autorisé à l'exécuter, l'installer et l'utiliser sur tout appareil compatible (Chromebook, PC, mobile) et à la distribuer sur la plateforme Xstore conformément aux accords conclus.
+
+2. RESTRICTIONS DE MODIFICATION DU CODE SOURCE
+La copie, la modification non autorisée, l'ingénierie inverse ou la redistribution du code source de l'OS et du SDK de la console en dehors des cadres autorisés par les créateurs sont strictement interdites.

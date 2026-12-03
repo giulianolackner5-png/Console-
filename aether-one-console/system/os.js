@@ -1,1 +1,317 @@
+import { CONSOLE_CONFIG } from '../config.js';
+import { NeonPulseGame } from '../games/neon_pulse.js';
+import { OrbitDashGame } from '../games/orbit_dash.js';
 
+/**
+ * SYSTÈMES D'EXPLOITATION MODERNE (DASHBOARD & PARAMÈTRES)
+ */
+export class ConsoleOS {
+    constructor(sdk) {
+        this.sdk = sdk;
+        this.mode = 'HOME'; // HOME, SETTINGS, LEGAL, GAME
+        this.selectedIndex = 0;
+        this.settingIndex = 0;
+        this.activeGame = null;
+        this.pauseMenuOpen = false;
+        this.pauseIndex = 0;
+
+        // Catalogue des jeux HD modernes
+        this.games = [
+            {
+                id: 'neon_pulse',
+                title: 'NEON PULSE',
+                genre: 'RYTHME / ARCADE',
+                color: '#6366f1',
+                desc: 'Surfez sur les ondes sonores et détruisez les flux néons.',
+                create: (sdk) => new NeonPulseGame(sdk)
+            },
+            {
+                id: 'orbit_dash',
+                title: 'ORBIT DASH',
+                genre: 'AGILITÉ / ESPACE',
+                color: '#10b981',
+                desc: 'Naviguez entre les orbites gravitationnelles en haute définition.',
+                create: (sdk) => new OrbitDashGame(sdk)
+            }
+        ];
+
+        this.totalHomeItems = this.games.length + 2; // + Paramètres, + À propos
+    }
+
+    update() {
+        if (this.mode === 'GAME' && this.activeGame) {
+            this.updateInGame();
+            return;
+        }
+
+        if (this.mode === 'HOME') this.updateHome();
+        else if (this.mode === 'SETTINGS') this.updateSettings();
+        else if (this.mode === 'LEGAL') this.updateLegal();
+    }
+
+    updateHome() {
+        if (this.sdk.justPressed('RIGHT')) {
+            this.selectedIndex = (this.selectedIndex + 1) % this.totalHomeItems;
+            this.sdk.playTone(520, 0.05, 'sine');
+        }
+        if (this.sdk.justPressed('LEFT')) {
+            this.selectedIndex = (this.selectedIndex - 1 + this.totalHomeItems) % this.totalHomeItems;
+            this.sdk.playTone(520, 0.05, 'sine');
+        }
+
+        if (this.sdk.justPressed('A')) {
+            this.sdk.playTone(740, 0.08, 'sine');
+            if (this.selectedIndex < this.games.length) {
+                this.activeGame = this.games[this.selectedIndex].create(this.sdk);
+                this.pauseMenuOpen = false;
+                this.mode = 'GAME';
+            } else if (this.selectedIndex === this.games.length) {
+                this.settingIndex = 0;
+                this.mode = 'SETTINGS';
+            } else {
+                this.mode = 'LEGAL';
+            }
+        }
+    }
+
+    updateSettings() {
+        const themeKeys = Object.keys(CONSOLE_CONFIG.themes);
+
+        if (this.sdk.justPressed('DOWN')) {
+            this.settingIndex = (this.settingIndex + 1) % 3;
+            this.sdk.playTone(480, 0.05, 'sine');
+        }
+        if (this.sdk.justPressed('UP')) {
+            this.settingIndex = (this.settingIndex - 1 + 3) % 3;
+            this.sdk.playTone(480, 0.05, 'sine');
+        }
+
+        const change = this.sdk.justPressed('RIGHT') || this.sdk.justPressed('A') ? 1 : (this.sdk.justPressed('LEFT') ? -1 : 0);
+        if (change !== 0) {
+            if (this.settingIndex === 0) {
+                this.sdk.settings.volume = Math.max(0, Math.min(1, Math.round((this.sdk.settings.volume + change * 0.1) * 10) / 10));
+            } else if (this.settingIndex === 1) {
+                const modes = ['auto', 'on', 'off'];
+                const idx = (modes.indexOf(this.sdk.settings.touchMode) + change + modes.length) % modes.length;
+                this.sdk.settings.touchMode = modes[idx];
+            } else if (this.settingIndex === 2) {
+                const idx = (themeKeys.indexOf(this.sdk.settings.theme) + change + themeKeys.length) % themeKeys.length;
+                this.sdk.settings.theme = themeKeys[idx];
+            }
+            this.sdk.saveSettings();
+            this.sdk.playTone(600, 0.06, 'sine');
+        }
+
+        if (this.sdk.justPressed('B') || this.sdk.justPressed('MENU')) {
+            this.sdk.playTone(400, 0.06, 'sine');
+            this.mode = 'HOME';
+        }
+    }
+
+    updateLegal() {
+        if (this.sdk.justPressed('B') || this.sdk.justPressed('MENU') || this.sdk.justPressed('A')) {
+            this.sdk.playTone(400, 0.06, 'sine');
+            this.mode = 'HOME';
+        }
+    }
+
+    updateInGame() {
+        if (this.sdk.justPressed('MENU')) {
+            this.pauseMenuOpen = !this.pauseMenuOpen;
+            this.pauseIndex = 0;
+            this.sdk.playTone(500, 0.06, 'sine');
+            return;
+        }
+
+        if (this.pauseMenuOpen) {
+            if (this.sdk.justPressed('UP') || this.sdk.justPressed('DOWN')) {
+                this.pauseIndex = this.pauseIndex === 0 ? 1 : 0;
+                this.sdk.playTone(450, 0.05, 'sine');
+            }
+            if (this.sdk.justPressed('A')) {
+                if (this.pauseIndex === 0) {
+                    this.pauseMenuOpen = false;
+                } else {
+                    this.activeGame = null;
+                    this.pauseMenuOpen = false;
+                    this.mode = 'HOME';
+                    this.sdk.playTone(350, 0.08, 'sine');
+                }
+            }
+            if (this.sdk.justPressed('B')) this.pauseMenuOpen = false;
+            return;
+        }
+
+        this.activeGame.update();
+    }
+
+    // --- RENDU GRAPHIQUE HD ---
+    drawTopBar(theme) {
+        const w = this.sdk.width;
+        this.sdk.rect(0, 0, w, 70, theme.bgCard);
+
+        this.sdk.text(CONSOLE_CONFIG.consoleName, 50, 35, { color: theme.text, size: 20, bold: true });
+
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        this.sdk.text(`${CONSOLE_CONFIG.targetStore.toUpperCase()} | ${timeStr}`, w - 50, 35, {
+            color: theme.textMuted,
+            size: 16,
+            align: 'right'
+        });
+    }
+
+    drawHome() {
+        const theme = this.sdk.getTheme();
+        const w = this.sdk.width;
+        const h = this.sdk.height;
+
+        this.sdk.clear(theme.bgDark);
+        this.drawTopBar(theme);
+
+        // Titre de section
+        this.sdk.text("BIBLIOTHÈQUE DE JEUX & SYSTÈME", 50, 140, { color: theme.textMuted, size: 14, bold: true });
+
+        // Cartes HD Modernes (Style Switch / PS5)
+        const cardW = 340;
+        const cardH = 380;
+        const gap = 40;
+        const startX = 50;
+        const startY = 175;
+
+        for (let i = 0; i < this.totalHomeItems; i++) {
+            const x = startX + i * (cardW + gap);
+            const y = startY;
+            const isSelected = i === this.selectedIndex;
+
+            // Ombre portée / Cadre carte
+            this.sdk.rect(x, y, cardW, cardH, theme.bgCard, 20);
+            if (isSelected) {
+                this.sdk.strokeRect(x - 3, y - 3, cardW + 6, cardH + 6, theme.primary, 3, 22);
+            } else {
+                this.sdk.strokeRect(x, y, cardW, cardH, theme.borderCard, 1, 20);
+            }
+
+            if (i < this.games.length) {
+                const game = this.games[i];
+                // En-tête de carte en couleur
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, game.color, 14);
+                this.sdk.text(game.title, x + 35, y + 110, { color: '#ffffff', size: 24, bold: true });
+                this.sdk.text(game.genre, x + 35, y + 145, { color: 'rgba(255,255,255,0.8)', size: 12 });
+
+                this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.sdk.text(game.desc, x + 30, y + 275, { color: theme.textMuted, size: 14 });
+            } else if (i === this.games.length) {
+                // Carte Paramètres
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
+                this.sdk.text('⚙ PARAMÈTRES', x + 35, y + 110, { color: theme.primary, size: 26, bold: true });
+                this.sdk.text('SYSTÈMES & THÈMES', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.sdk.text("Gérez le volume, l'affichage tactile et les thèmes.", x + 30, y + 275, { color: theme.textMuted, size: 14 });
+            } else {
+                // Carte À propos / Légal
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
+                this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
+                this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.sdk.text(`Informations sur ${CONSOLE_CONFIG.consoleName} et son studio.`, x + 30, y + 275, { color: theme.textMuted, size: 14 });
+            }
+        }
+
+        // Barre d'aide en bas
+        this.sdk.text("[◀/▶] Naviguer   [A] Sélectionner", w / 2, h - 35, { color: theme.textMuted, size: 14, align: 'center' });
+    }
+
+    drawSettings() {
+        const theme = this.sdk.getTheme();
+        const w = this.sdk.width;
+
+        this.sdk.clear(theme.bgDark);
+        this.drawTopBar(theme);
+
+        this.sdk.text("PARAMÈTRES DU SYSTÈME", 50, 140, { color: theme.text, size: 22, bold: true });
+
+        const touchLabels = { auto: 'Automatique (Mobile)', on: 'Toujours activé', off: 'Désactivé' };
+        const items = [
+            { label: 'Volume Système', value: `${Math.round(this.sdk.settings.volume * 100)}%` },
+            { label: 'Contrôles Tactiles', value: touchLabels[this.sdk.settings.touchMode] },
+            { label: 'Thème Graphique', value: theme.name }
+        ];
+
+        items.forEach((item, idx) => {
+            const y = 200 + idx * 80;
+            const selected = idx === this.settingIndex;
+
+            this.sdk.rect(50, y, w - 100, 64, theme.bgCard, 12);
+            if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 70, theme.primary, 2, 14);
+
+            this.sdk.text(item.label, 80, y + 32, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
+            this.sdk.text(`< ${item.value} >`, w - 80, y + 32, { color: theme.text, size: 18, align: 'right', bold: selected });
+        });
+
+        this.sdk.text("[▲/▼] Changer de ligne   [◀/▶] Modifier   [B] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+    }
+
+    drawLegal() {
+        const theme = this.sdk.getTheme();
+        const w = this.sdk.width;
+
+        this.sdk.clear(theme.bgDark);
+        this.drawTopBar(theme);
+
+        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName}`, 50, 140, { color: theme.text, size: 22, bold: true });
+
+        const lines = [
+            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName}`,
+            `Version OS : ${CONSOLE_CONFIG.osVersion}`,
+            `Créateur / Studio : ${CONSOLE_CONFIG.studioName}`,
+            `Plateforme de publication : ${CONSOLE_CONFIG.targetStore}`,
+            `Confidentialité : Fonctionnement 100% local, aucune donnée collectée.`,
+            `Licence : Propriétaire - Tous droits réservés © ${CONSOLE_CONFIG.releaseYear} ${CONSOLE_CONFIG.studioName}.`
+        ];
+
+        lines.forEach((l, i) => {
+            this.sdk.text(l, 50, 210 + i * 40, { color: i === 2 ? theme.primary : theme.textMuted, size: 16 });
+        });
+
+        this.sdk.text("[B] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+    }
+
+    draw() {
+        if (this.mode === 'GAME' && this.activeGame) {
+            this.activeGame.draw();
+
+            if (this.pauseMenuOpen) {
+                const theme = this.sdk.getTheme();
+                const w = this.sdk.width;
+                const h = this.sdk.height;
+
+                this.sdk.ctx.fillStyle = 'rgba(3, 7, 18, 0.85)';
+                this.sdk.ctx.fillRect(0, 0, w, h);
+
+                this.sdk.rect(w / 2 - 200, h / 2 - 140, 400, 280, theme.bgCard, 20);
+                this.sdk.strokeRect(w / 2 - 200, h / 2 - 140, 400, 280, theme.primary, 2, 20);
+
+                this.sdk.text("PAUSE", w / 2, h / 2 - 90, { color: theme.text, size: 26, align: 'center', bold: true });
+
+                const opts = ["Reprendre", "Quitter vers l'OS"];
+                opts.forEach((o, i) => {
+                    const sel = i === this.pauseIndex;
+                    this.sdk.text((sel ? '▶ ' : '   ') + o, w / 2, h / 2 - 10 + i * 50, {
+                        color: sel ? theme.primary : theme.textMuted,
+                        size: 20,
+                        align: 'center',
+                        bold: sel
+                    });
+                });
+            }
+            return;
+        }
+
+        if (this.mode === 'HOME') this.drawHome();
+        else if (this.mode === 'SETTINGS') this.drawSettings();
+        else if (this.mode === 'LEGAL') this.drawLegal();
+    }
+}

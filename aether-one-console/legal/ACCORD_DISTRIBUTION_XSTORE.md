@@ -1,7 +1,7 @@
 # ACCORD DE DISTRIBUTION SUR XSTORE
 
 Entre les soussignés :
-- **Le Créateur (Développeur)** : [NOM DU CRÉATEUR / STUDIO]
+- **Le Créateur (Développeur)** : [Nirrox / Mimine]
 - **Le Propriétaire de Xstore** : [NOM DE L'AMI / PROPRIÉTAIRE DU STORE]
 
 ### 1. Objet de l'accord

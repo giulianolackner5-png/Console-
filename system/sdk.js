@@ -1,10 +1,5 @@
 import { CONSOLE_CONFIG } from '../config.js';
 
-/**
- * SDK UNIVERSEL HD (AETHER ONE)
- * Rendu Canvas 1280x720, Web Audio API (sons doux et apaisants),
- * et unificateur d'entrées (Clavier, Gamepad, Tactile).
- */
 export class ConsoleSDK {
     constructor(canvas) {
         this.canvas = canvas;
@@ -21,7 +16,6 @@ export class ConsoleSDK {
         this.keys = { UP: false, DOWN: false, LEFT: false, RIGHT: false, A: false, B: false, MENU: false };
         this.prevKeys = { ...this.keys };
         this.keyboardKeys = { ...this.keys };
-        this.touchKeys = { ...this.keys };
 
         this.audioCtx = null;
         this.initInputs();
@@ -29,19 +23,18 @@ export class ConsoleSDK {
 
     loadSettings() {
         try {
-            const saved = JSON.parse(localStorage.getItem('aether_settings'));
+            const saved = JSON.parse(localStorage.getItem('a_t_settings'));
             if (saved) return saved;
         } catch (e) {}
         return {
             volume: 0.7,
-            touchMode: 'auto',
             theme: CONSOLE_CONFIG.defaultTheme
         };
     }
 
     saveSettings() {
         try {
-            localStorage.setItem('aether_settings', JSON.stringify(this.settings));
+            localStorage.setItem('a_t_settings', JSON.stringify(this.settings));
         } catch (e) {}
         this.applyThemeCSS();
     }
@@ -56,13 +49,6 @@ export class ConsoleSDK {
         document.documentElement.style.setProperty('--secondary', theme.secondary);
         document.documentElement.style.setProperty('--bg-main', theme.bgDark);
         document.documentElement.style.setProperty('--text-color', theme.text);
-
-        const touchEl = document.getElementById('touch-controls');
-        if (touchEl) {
-            const isTouch = ('ontouchstart' in window) || (navigator.maxTouchPoints > 0);
-            const show = this.settings.touchMode === 'on' || (this.settings.touchMode === 'auto' && isTouch);
-            touchEl.classList.toggle('hidden', !show);
-        }
     }
 
     initAudio() {
@@ -75,9 +61,6 @@ export class ConsoleSDK {
         }
     }
 
-    /**
-     * Synthétiseur Web Audio moderne (sons doux, enveloppes fluides, sans bips agressifs)
-     */
     playTone(freq, duration = 0.15, type = 'sine', slideTo = null) {
         if (!this.audioCtx || this.settings.volume <= 0) return;
 
@@ -104,7 +87,6 @@ export class ConsoleSDK {
     }
 
     initInputs() {
-        // Clavier
         const keyMap = {
             'ArrowUp': 'UP', 'KeyW': 'UP', 'KeyZ': 'UP',
             'ArrowDown': 'DOWN', 'KeyS': 'DOWN',
@@ -128,88 +110,11 @@ export class ConsoleSDK {
                 this.keyboardKeys[keyMap[e.code]] = false;
             }
         });
-
-        // Tactiel (Boutons A, B, Menu)
-        document.querySelectorAll('[data-key]').forEach(btn => {
-            const action = btn.getAttribute('data-key');
-            const press = (e) => { e.preventDefault(); this.touchKeys[action] = true; btn.classList.add('pressed'); };
-            const release = (e) => { e.preventDefault(); this.touchKeys[action] = false; btn.classList.remove('pressed'); };
-
-            btn.addEventListener('touchstart', press, { passive: false });
-            btn.addEventListener('touchend', release, { passive: false });
-            btn.addEventListener('mousedown', press);
-            btn.addEventListener('mouseup', release);
-            btn.addEventListener('mouseleave', release);
-        });
-
-        // Joystick virtuel tactile fluide
-        const dpadArea = document.getElementById('touch-dpad');
-        const knob = document.getElementById('dpad-knob');
-        if (dpadArea && knob) {
-            let activeTouchId = null;
-
-            const handleTouchMove = (clientX, clientY) => {
-                const rect = dpadArea.getBoundingClientRect();
-                const centerX = rect.left + rect.width / 2;
-                const centerY = rect.top + rect.height / 2;
-                const dx = clientX - centerX;
-                const dy = clientY - centerY;
-                const dist = Math.sqrt(dx * dx + dy * dy);
-                const maxRadius = 35;
-
-                const angle = Math.atan2(dy, dx);
-                const clampedDist = Math.min(dist, maxRadius);
-                const kx = Math.cos(angle) * clampedDist;
-                const ky = Math.sin(angle) * clampedDist;
-
-                knob.style.transform = `translate(${kx}px, ${ky}px)`;
-
-                const threshold = 14;
-                this.touchKeys.UP = dy < -threshold;
-                this.touchKeys.DOWN = dy > threshold;
-                this.touchKeys.LEFT = dx < -threshold;
-                this.touchKeys.RIGHT = dx > threshold;
-            };
-
-            const resetJoystick = () => {
-                activeTouchId = null;
-                knob.style.transform = 'translate(0px, 0px)';
-                this.touchKeys.UP = false;
-                this.touchKeys.DOWN = false;
-                this.touchKeys.LEFT = false;
-                this.touchKeys.RIGHT = false;
-            };
-
-            dpadArea.addEventListener('touchstart', (e) => {
-                e.preventDefault();
-                if (activeTouchId === null) {
-                    activeTouchId = e.changedTouches[0].identifier;
-                    handleTouchMove(e.changedTouches[0].clientX, e.changedTouches[0].clientY);
-                }
-            }, { passive: false });
-
-            window.addEventListener('touchmove', (e) => {
-                if (activeTouchId !== null) {
-                    for (let t of e.changedTouches) {
-                        if (t.identifier === activeTouchId) {
-                            handleTouchMove(t.clientX, t.clientY);
-                        }
-                    }
-                }
-            }, { passive: false });
-
-            window.addEventListener('touchend', (e) => {
-                for (let t of e.changedTouches) {
-                    if (t.identifier === activeTouchId) resetJoystick();
-                }
-            });
-        }
     }
 
     updateInputs() {
         this.prevKeys = { ...this.keys };
 
-        // Gamepad API (Manettes USB / Bluetooth)
         const gpKeys = { UP: false, DOWN: false, LEFT: false, RIGHT: false, A: false, B: false, MENU: false };
         if (navigator.getGamepads) {
             for (const gp of navigator.getGamepads()) {
@@ -225,14 +130,13 @@ export class ConsoleSDK {
         }
 
         for (const k of Object.keys(this.keys)) {
-            this.keys[k] = this.keyboardKeys[k] || this.touchKeys[k] || gpKeys[k];
+            this.keys[k] = this.keyboardKeys[k] || gpKeys[k];
         }
     }
 
     isDown(btn) { return !!this.keys[btn]; }
     justPressed(btn) { return !!this.keys[btn] && !this.prevKeys[btn]; }
 
-    // --- Fonctions de dessin HD Primitives ---
     clear(color) {
         this.ctx.fillStyle = color;
         this.ctx.fillRect(0, 0, this.width, this.height);

@@ -1,1 +1,51 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover">
+    <meta name="theme-color" content="#090d16">
+    <meta name="apple-mobile-web-app-capable" content="yes">
+    <meta name="mobile-web-app-capable" content="yes">
+    <title>AETHER ONE</title>
+    <link rel="manifest" href="./manifest.json">
+    <link rel="stylesheet" href="./style.css">
+</head>
+<body>
+    <div id="console-shell">
+        <!-- Conteneur HD 1280x720 avec ratio 16:9 strict -->
+        <div id="screen-container">
+            <canvas id="console-screen" width="1280" height="720"></canvas>
+            
+            <!-- Bouton d'allumage initial (requis pour débloquer l'Audio Web) -->
+            <div id="power-overlay">
+                <div class="power-card">
+                    <div class="power-logo-pulse"></div>
+                    <h1 id="power-console-name">AETHER ONE</h1>
+                    <p>Appuyez pour initialiser le système</p>
+                    <button id="btn-power-on">
+                        <span>ALLUMER LA CONSOLE</span>
+                        <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
+                    </button>
+                </div>
+            </div>
+        </div>
 
+        <!-- Contrôles Tactiles Modernes et Translucides (Mobile / Tablette) -->
+        <div id="touch-controls" class="hidden">
+            <div class="touch-joystick-area" id="touch-dpad">
+                <div class="touch-stick-knob" id="dpad-knob"></div>
+            </div>
+            <div class="touch-system-area">
+                <button class="touch-sys-btn" data-key="MENU">HOME</button>
+            </div>
+            <div class="touch-action-area">
+                <button class="touch-action-btn btn-b" data-key="B">B</button>
+                <button class="touch-action-btn btn-a" data-key="A">A</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- Script principal ES6 -->
+    <script type="module" src="./system/bios.js"></script>
+</body>
+</html>

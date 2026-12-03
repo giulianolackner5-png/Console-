@@ -1,25 +1,22 @@
 /**
- * FICHIER DE CONFIGURATION CENTRALISÉ (AETHER ONE)
- * Modifiez les valeurs ci-dessous pour rebrander instantanément toute la console.
+ * FICHIER DE CONFIGURATION CENTRALISÉ (A-T v1.1)
  */
 export const CONSOLE_CONFIG = {
-    consoleName: "AETHER ONE",
+    consoleName: "A-T",
     consoleTagline: "NEXT-GEN WEB CONSOLE",
     studioName: "Atelier Horizon",
-    osVersion: "OS v2.0-XSTORE",
+    osVersion: "OS v1.1-XSTORE",
     releaseYear: "2026",
     targetStore: "Xstore",
     
-    // Résolution interne HD (16:9 fluide et nette)
     screenWidth: 1280,
     screenHeight: 720,
 
-    // Palettes de couleurs modernes (Glassmorphism & Gradients)
     themes: {
         midnight: {
             name: "Midnight Obsidian",
-            primary: "#6366f1", // Indigo moderne
-            secondary: "#a855f7", // Violet éclatant
+            primary: "#6366f1",
+            secondary: "#a855f7",
             bgDark: "#090d16",
             bgCard: "rgba(30, 41, 59, 0.7)",
             borderCard: "rgba(255, 255, 255, 0.12)",
@@ -28,8 +25,8 @@ export const CONSOLE_CONFIG = {
         },
         cyberNeon: {
             name: "Cyber Emerald",
-            primary: "#10b981", // Émeraude
-            secondary: "#06b6d4", // Cyan
+            primary: "#10b981",
+            secondary: "#06b6d4",
             bgDark: "#030712",
             bgCard: "rgba(6, 78, 59, 0.45)",
             borderCard: "rgba(16, 185, 129, 0.25)",
@@ -38,7 +35,7 @@ export const CONSOLE_CONFIG = {
         },
         pureLight: {
             name: "Pure Minimal",
-            primary: "#2563eb", // Bleu franc
+            primary: "#2563eb",
             secondary: "#7c3aed",
             bgDark: "#f1f5f9",
             bgCard: "rgba(255, 255, 255, 0.85)",

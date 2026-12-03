@@ -2,20 +2,19 @@ import { CONSOLE_CONFIG } from '../config.js';
 import { NeonPulseGame } from '../games/neon_pulse.js';
 import { OrbitDashGame } from '../games/orbit_dash.js';
 
-/**
- * SYSTÈMES D'EXPLOITATION MODERNE (DASHBOARD & PARAMÈTRES)
- */
 export class ConsoleOS {
     constructor(sdk) {
         this.sdk = sdk;
-        this.mode = 'HOME'; // HOME, SETTINGS, LEGAL, GAME
+        this.mode = 'HOME';
         this.selectedIndex = 0;
         this.settingIndex = 0;
         this.activeGame = null;
         this.pauseMenuOpen = false;
         this.pauseIndex = 0;
 
-        // Catalogue des jeux HD modernes
+        // Animation fluide de la caméra (défilement horizontal scrollX)
+        this.scrollX = 0;
+
         this.games = [
             {
                 id: 'neon_pulse',
@@ -35,7 +34,7 @@ export class ConsoleOS {
             }
         ];
 
-        this.totalHomeItems = this.games.length + 2; // + Paramètres, + À propos
+        this.totalHomeItems = this.games.length + 2;
     }
 
     update() {
@@ -58,6 +57,22 @@ export class ConsoleOS {
             this.selectedIndex = (this.selectedIndex - 1 + this.totalHomeItems) % this.totalHomeItems;
             this.sdk.playTone(520, 0.05, 'sine');
         }
+
+        // Calcul de la position cible pour le défilement horizontal fluide (scrollX)
+        const cardW = 340;
+        const gap = 40;
+        const startX = 50;
+        const targetCardX = startX + this.selectedIndex * (cardW + gap);
+        
+        // Cadrer la carte sélectionnée dans la vue (largeur écran 1280)
+        const screenW = this.sdk.width;
+        let targetScrollX = targetCardX - 50; // Aligner à gauche avec marge
+        // S'assurer que le scroll ne dépasse pas les limites
+        const maxScroll = Math.max(0, (this.totalHomeItems * (cardW + gap) + startX * 2) - screenW);
+        targetScrollX = Math.max(0, Math.min(targetScrollX, maxScroll));
+
+        // Interpolation linéaire (lerp) pour un défilement ultra-fluide à chaque frame
+        this.scrollX += (targetScrollX - this.scrollX) * 0.2;
 
         if (this.sdk.justPressed('A')) {
             this.sdk.playTone(740, 0.08, 'sine');
@@ -145,7 +160,6 @@ export class ConsoleOS {
         this.activeGame.update();
     }
 
-    // --- RENDU GRAPHIQUE HD ---
     drawTopBar(theme) {
         const w = this.sdk.width;
         this.sdk.rect(0, 0, w, 70, theme.bgCard);
@@ -169,10 +183,12 @@ export class ConsoleOS {
         this.sdk.clear(theme.bgDark);
         this.drawTopBar(theme);
 
-        // Titre de section
         this.sdk.text("BIBLIOTHÈQUE DE JEUX & SYSTÈME", 50, 140, { color: theme.textMuted, size: 14, bold: true });
 
-        // Cartes HD Modernes (Style Switch / PS5)
+        // Application du décalage de caméra (scrollX) via save/restore et translate
+        this.sdk.ctx.save();
+        this.sdk.ctx.translate(-Math.round(this.scrollX), 0);
+
         const cardW = 340;
         const cardH = 380;
         const gap = 40;
@@ -184,7 +200,6 @@ export class ConsoleOS {
             const y = startY;
             const isSelected = i === this.selectedIndex;
 
-            // Ombre portée / Cadre carte
             this.sdk.rect(x, y, cardW, cardH, theme.bgCard, 20);
             if (isSelected) {
                 this.sdk.strokeRect(x - 3, y - 3, cardW + 6, cardH + 6, theme.primary, 3, 22);
@@ -194,7 +209,6 @@ export class ConsoleOS {
 
             if (i < this.games.length) {
                 const game = this.games[i];
-                // En-tête de carte en couleur
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, game.color, 14);
                 this.sdk.text(game.title, x + 35, y + 110, { color: '#ffffff', size: 24, bold: true });
                 this.sdk.text(game.genre, x + 35, y + 145, { color: 'rgba(255,255,255,0.8)', size: 12 });
@@ -202,25 +216,24 @@ export class ConsoleOS {
                 this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.sdk.text(game.desc, x + 30, y + 275, { color: theme.textMuted, size: 14 });
             } else if (i === this.games.length) {
-                // Carte Paramètres
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
                 this.sdk.text('⚙ PARAMÈTRES', x + 35, y + 110, { color: theme.primary, size: 26, bold: true });
                 this.sdk.text('SYSTÈMES & THÈMES', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.sdk.text("Gérez le volume, l'affichage tactile et les thèmes.", x + 30, y + 275, { color: theme.textMuted, size: 14 });
+                this.sdk.text("Gérez le volume et les thèmes.", x + 30, y + 275, { color: theme.textMuted, size: 14 });
             } else {
-                // Carte À propos / Légal
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
                 this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
                 this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.sdk.text(`Informations sur ${CONSOLE_CONFIG.consoleName} et son studio.`, x + 30, y + 275, { color: theme.textMuted, size: 14 });
+                this.sdk.text(`Informations sur ${CONSOLE_CONFIG.consoleName}.`, x + 30, y + 275, { color: theme.textMuted, size: 14 });
             }
         }
 
-        // Barre d'aide en bas
+        this.sdk.ctx.restore();
+
         this.sdk.text("[◀/▶] Naviguer   [A] Sélectionner", w / 2, h - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
@@ -233,10 +246,8 @@ export class ConsoleOS {
 
         this.sdk.text("PARAMÈTRES DU SYSTÈME", 50, 140, { color: theme.text, size: 22, bold: true });
 
-        const touchLabels = { auto: 'Automatique (Mobile)', on: 'Toujours activé', off: 'Désactivé' };
         const items = [
             { label: 'Volume Système', value: `${Math.round(this.sdk.settings.volume * 100)}%` },
-            { label: 'Contrôles Tactiles', value: touchLabels[this.sdk.settings.touchMode] },
             { label: 'Thème Graphique', value: theme.name }
         ];
 

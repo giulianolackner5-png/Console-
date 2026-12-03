@@ -2,7 +2,7 @@
 
 Entre les soussignés :
 - **Le Créateur (Développeur)** : [Nirrox / Mimine]
-- **Le Propriétaire de Xstore** : [NOM DE L'AMI / PROPRIÉTAIRE DU STORE]
+- **Le Propriétaire de Xstore** : [Mimine]
 
 ### 1. Objet de l'accord
 Le présent accord autorise la mise à disposition et l'hébergement de l'application **AETHER ONE** sur la plateforme de distribution **Xstore**.

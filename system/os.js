@@ -11,8 +11,6 @@ export class ConsoleOS {
         this.activeGame = null;
         this.pauseMenuOpen = false;
         this.pauseIndex = 0;
-
-        // Animation fluide de la caméra (défilement horizontal scrollX)
         this.scrollX = 0;
 
         this.games = [
@@ -58,20 +56,16 @@ export class ConsoleOS {
             this.sdk.playTone(520, 0.05, 'sine');
         }
 
-        // Calcul de la position cible pour le défilement horizontal fluide (scrollX)
         const cardW = 340;
         const gap = 40;
         const startX = 50;
         const targetCardX = startX + this.selectedIndex * (cardW + gap);
         
-        // Cadrer la carte sélectionnée dans la vue (largeur écran 1280)
         const screenW = this.sdk.width;
-        let targetScrollX = targetCardX - 50; // Aligner à gauche avec marge
-        // S'assurer que le scroll ne dépasse pas les limites
+        let targetScrollX = targetCardX - 50;
         const maxScroll = Math.max(0, (this.totalHomeItems * (cardW + gap) + startX * 2) - screenW);
         targetScrollX = Math.max(0, Math.min(targetScrollX, maxScroll));
 
-        // Interpolation linéaire (lerp) pour un défilement ultra-fluide à chaque frame
         this.scrollX += (targetScrollX - this.scrollX) * 0.2;
 
         if (this.sdk.justPressed('A')) {
@@ -160,6 +154,32 @@ export class ConsoleOS {
         this.activeGame.update();
     }
 
+    /**
+     * Utilitaire interne pour couper proprement un texte long en plusieurs lignes (Word Wrap)
+     */
+    wrapText(text, x, y, maxWidth, lineHeight, size, color) {
+        const words = text.split(' ');
+        let line = '';
+        let currentY = y;
+
+        this.sdk.ctx.fillStyle = color;
+        this.sdk.ctx.font = `400 ${size}px system-ui, sans-serif`;
+
+        for (let i = 0; i < words.length; i++) {
+            const testLine = line + words[i] + ' ';
+            const metrics = this.sdk.ctx.measureText(testLine);
+            const testWidth = metrics.width;
+            if (testWidth > maxWidth && i > 0) {
+                this.sdk.ctx.fillText(line, x, currentY);
+                line = words[i] + ' ';
+                currentY += lineHeight;
+            } else {
+                line = testLine;
+            }
+        }
+        this.sdk.ctx.fillText(line, x, currentY);
+    }
+
     drawTopBar(theme) {
         const w = this.sdk.width;
         this.sdk.rect(0, 0, w, 70, theme.bgCard);
@@ -185,7 +205,6 @@ export class ConsoleOS {
 
         this.sdk.text("BIBLIOTHÈQUE DE JEUX & SYSTÈME", 50, 140, { color: theme.textMuted, size: 14, bold: true });
 
-        // Application du décalage de caméra (scrollX) via save/restore et translate
         this.sdk.ctx.save();
         this.sdk.ctx.translate(-Math.round(this.scrollX), 0);
 
@@ -214,21 +233,22 @@ export class ConsoleOS {
                 this.sdk.text(game.genre, x + 35, y + 145, { color: 'rgba(255,255,255,0.8)', size: 12 });
 
                 this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.sdk.text(game.desc, x + 30, y + 275, { color: theme.textMuted, size: 14 });
+                // Utilisation du retour à la ligne automatique (Word Wrap) pour empêcher tout débordement
+                this.wrapText(game.desc, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length) {
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
                 this.sdk.text('⚙ PARAMÈTRES', x + 35, y + 110, { color: theme.primary, size: 26, bold: true });
                 this.sdk.text('SYSTÈMES & THÈMES', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.sdk.text("Gérez le volume et les thèmes.", x + 30, y + 275, { color: theme.textMuted, size: 14 });
+                this.wrapText("Gérez le volume et les thèmes du système.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else {
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
                 this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
                 this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.sdk.text(`Informations sur ${CONSOLE_CONFIG.consoleName}.`, x + 30, y + 275, { color: theme.textMuted, size: 14 });
+                this.wrapText(`Informations légales sur ${CONSOLE_CONFIG.consoleName}.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             }
         }
 

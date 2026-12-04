@@ -5,7 +5,7 @@ import { OrbitDashGame } from '../games/orbit_dash.js';
 export class ConsoleOS {
     constructor(sdk) {
         this.sdk = sdk;
-        this.mode = 'HOME';
+        this.mode = 'HOME'; // HOME, SETTINGS, LEGAL, CATALOG, TROPHIES, GAME
         this.selectedIndex = 0;
         this.settingIndex = 0;
         this.activeGame = null;
@@ -13,7 +13,6 @@ export class ConsoleOS {
         this.pauseIndex = 0;
         this.scrollX = 0;
 
-        // Animations fluides & Particules d'arrière-plan
         this.animTimer = 0;
         this.particles = Array.from({ length: 25 }, () => ({
             x: Math.random() * sdk.width,
@@ -23,7 +22,6 @@ export class ConsoleOS {
             alpha: 0.1 + Math.random() * 0.4
         }));
 
-        // Gestion Batterie API
         this.batteryLevel = 100;
         this.isCharging = false;
         if (navigator.getBattery) {
@@ -34,7 +32,6 @@ export class ConsoleOS {
             });
         }
 
-        // Chargement du logo de démarrage miniature et de l'icône Paramètres
         this.miniLogo = new Image();
         this.miniLogoLoaded = false;
         this.miniLogo.onload = () => { this.miniLogoLoaded = true; };
@@ -44,6 +41,16 @@ export class ConsoleOS {
         this.settingsIconLoaded = false;
         this.settingsIcon.onload = () => { this.settingsIconLoaded = true; };
         this.settingsIcon.src = './settings.png';
+
+        // Système de Données Joueur, Temps de jeu & Trophées
+        this.loadUserData();
+        this.checkTrophy('first_boot');
+
+        // Musique d'ambiance Web Audio API (OS Ambient Synth)
+        this.ambientOsc1 = null;
+        this.ambientOsc2 = null;
+        this.ambientGain = null;
+        this.ambientPlaying = false;
 
         this.games = [
             {
@@ -64,7 +71,102 @@ export class ConsoleOS {
             }
         ];
 
-        this.totalHomeItems = this.games.length + 2;
+        // Total éléments du Menu Principal : Jeux (2) + Catalogue + Trophées + Paramètres + À propos = 6
+        this.totalHomeItems = this.games.length + 4;
+        this.gameStartTime = 0;
+        this.notification = null;
+        this.notifTimer = 0;
+    }
+
+    loadUserData() {
+        try {
+            const data = JSON.parse(localStorage.getItem('at_user_data'));
+            if (data) {
+                this.playtime = data.playtime || {};
+                this.trophies = data.trophies || {};
+            } else {
+                this.playtime = {};
+                this.trophies = {};
+            }
+        } catch (e) {
+            this.playtime = {};
+            this.trophies = {};
+        }
+    }
+
+    saveUserData() {
+        try {
+            localStorage.setItem('at_user_data', JSON.stringify({
+                playtime: this.playtime,
+                trophies: this.trophies
+            }));
+        } catch (e) {}
+    }
+
+    unlockTrophy(id, title) {
+        if (!this.trophies[id]) {
+            this.trophies[id] = true;
+            this.saveUserData();
+            this.showNotification(`🏆 Trophée Débloqué : ${title}`);
+            this.sdk.playTone(880, 0.2, 'sine');
+            setTimeout(() => this.sdk.playTone(1174.66, 0.3, 'sine'), 150);
+        }
+    }
+
+    checkTrophy(context) {
+        if (context === 'first_boot') {
+            this.unlockTrophy('first_boot', 'Premier Démarrage');
+        } else if (context === 'game_played') {
+            this.unlockTrophy('gamer', 'Pilote Virtuel');
+        }
+    }
+
+    showNotification(msg) {
+        this.notification = msg;
+        this.notifTimer = 240; // ~4 secondes à 60 FPS
+    }
+
+    startAmbientMusic() {
+        if (this.ambientPlaying || !this.sdk.settings.ambientMusic || !this.sdk.audioCtx) return;
+        try {
+            const ctx = this.sdk.audioCtx;
+            this.ambientGain = ctx.createGain();
+            this.ambientGain.gain.setValueAtTime(0.01, ctx.currentTime);
+            this.ambientGain.gain.exponentialRampToValueAtTime(0.04 * this.sdk.settings.volume, ctx.currentTime + 3);
+
+            this.ambientOsc1 = ctx.createOscillator();
+            this.ambientOsc1.type = 'sine';
+            this.ambientOsc1.frequency.setValueAtTime(130.81, ctx.currentTime); // Do3
+
+            this.ambientOsc2 = ctx.createOscillator();
+            this.ambientOsc2.type = 'triangle';
+            this.ambientOsc2.frequency.setValueAtTime(196.00, ctx.currentTime); // Sol3
+
+            this.ambientOsc1.connect(this.ambientGain);
+            this.ambientOsc2.connect(this.ambientGain);
+            this.ambientGain.connect(ctx.destination);
+
+            this.ambientOsc1.start();
+            this.ambientOsc2.start();
+            this.ambientPlaying = true;
+        } catch (e) {}
+    }
+
+    stopAmbientMusic() {
+        if (!this.ambientPlaying || !this.sdk.audioCtx) return;
+        try {
+            const ctx = this.sdk.audioCtx;
+            if (this.ambientGain) {
+                this.ambientGain.gain.exponentialRampToValueAtTime(0.0001, ctx.currentTime + 1.5);
+            }
+            setTimeout(() => {
+                if (this.ambientOsc1) { this.ambientOsc1.stop(); this.ambientOsc1.disconnect(); }
+                if (this.ambientOsc2) { this.ambientOsc2.stop(); this.ambientOsc2.disconnect(); }
+                this.ambientPlaying = false;
+            }, 1500);
+        } catch (e) {
+            this.ambientPlaying = false;
+        }
     }
 
     updateBattery(bat) {
@@ -75,13 +177,21 @@ export class ConsoleOS {
     update() {
         this.animTimer += 0.02;
 
-        // Mise à jour des particules d'arrière-plan
         for (const p of this.particles) {
             p.y -= p.speed;
             if (p.y < 0) {
                 p.y = this.sdk.height;
                 p.x = Math.random() * this.sdk.width;
             }
+        }
+
+        if (this.notifTimer > 0) this.notifTimer--;
+
+        // Gestion Musique d'ambiance OS
+        if (this.mode === 'HOME' && this.sdk.settings.ambientMusic) {
+            if (!this.ambientPlaying) this.startAmbientMusic();
+        } else {
+            if (this.ambientPlaying) this.stopAmbientMusic();
         }
 
         if (this.mode === 'GAME' && this.activeGame) {
@@ -92,6 +202,8 @@ export class ConsoleOS {
         if (this.mode === 'HOME') this.updateHome();
         else if (this.mode === 'SETTINGS') this.updateSettings();
         else if (this.mode === 'LEGAL') this.updateLegal();
+        else if (this.mode === 'CATALOG') this.updateCatalog();
+        else if (this.mode === 'TROPHIES') this.updateTrophies();
     }
 
     updateHome() {
@@ -119,10 +231,18 @@ export class ConsoleOS {
         if (this.sdk.justPressed('A')) {
             this.sdk.playTone(740, 0.08, 'sine');
             if (this.selectedIndex < this.games.length) {
-                this.activeGame = this.games[this.selectedIndex].create(this.sdk);
+                const gameMeta = this.games[this.selectedIndex];
+                this.activeGame = gameMeta.create(this.sdk);
+                this.currentGameId = gameMeta.id;
+                this.gameStartTime = Date.now();
                 this.pauseMenuOpen = false;
                 this.mode = 'GAME';
+                this.checkTrophy('game_played');
             } else if (this.selectedIndex === this.games.length) {
+                this.mode = 'CATALOG';
+            } else if (this.selectedIndex === this.games.length + 1) {
+                this.mode = 'TROPHIES';
+            } else if (this.selectedIndex === this.games.length + 2) {
                 this.settingIndex = 0;
                 this.mode = 'SETTINGS';
             } else {
@@ -135,11 +255,11 @@ export class ConsoleOS {
         const themeKeys = Object.keys(CONSOLE_CONFIG.themes);
 
         if (this.sdk.justPressed('DOWN')) {
-            this.settingIndex = (this.settingIndex + 1) % 2;
+            this.settingIndex = (this.settingIndex + 1) % 3;
             this.sdk.playTone(480, 0.05, 'sine');
         }
         if (this.sdk.justPressed('UP')) {
-            this.settingIndex = (this.settingIndex - 1 + 2) % 2;
+            this.settingIndex = (this.settingIndex - 1 + 3) % 3;
             this.sdk.playTone(480, 0.05, 'sine');
         }
 
@@ -148,6 +268,8 @@ export class ConsoleOS {
             if (this.settingIndex === 0) {
                 this.sdk.settings.volume = Math.max(0, Math.min(1, Math.round((this.sdk.settings.volume + change * 0.1) * 10) / 10));
             } else if (this.settingIndex === 1) {
+                this.sdk.settings.ambientMusic = !this.sdk.settings.ambientMusic;
+            } else if (this.settingIndex === 2) {
                 const idx = (themeKeys.indexOf(this.sdk.settings.theme) + change + themeKeys.length) % themeKeys.length;
                 this.sdk.settings.theme = themeKeys[idx];
             }
@@ -156,6 +278,20 @@ export class ConsoleOS {
         }
 
         if (this.sdk.justPressed('B') || this.sdk.justPressed('MENU')) {
+            this.sdk.playTone(400, 0.06, 'sine');
+            this.mode = 'HOME';
+        }
+    }
+
+    updateCatalog() {
+        if (this.sdk.justPressed('B') || this.sdk.justPressed('MENU') || this.sdk.justPressed('A')) {
+            this.sdk.playTone(400, 0.06, 'sine');
+            this.mode = 'HOME';
+        }
+    }
+
+    updateTrophies() {
+        if (this.sdk.justPressed('B') || this.sdk.justPressed('MENU') || this.sdk.justPressed('A')) {
             this.sdk.playTone(400, 0.06, 'sine');
             this.mode = 'HOME';
         }
@@ -178,13 +314,30 @@ export class ConsoleOS {
 
         if (this.pauseMenuOpen) {
             if (this.sdk.justPressed('UP') || this.sdk.justPressed('DOWN')) {
-                this.pauseIndex = this.pauseIndex === 0 ? 1 : 0;
+                this.pauseIndex = (this.pauseIndex + 1) % 4; // 4 options : Reprendre, Volume, Redémarrer, Quitter
                 this.sdk.playTone(450, 0.05, 'sine');
             }
+            const change = this.sdk.justPressed('RIGHT') ? 1 : (this.sdk.justPressed('LEFT') ? -1 : 0);
+            if (this.pauseIndex === 1 && change !== 0) {
+                this.sdk.settings.volume = Math.max(0, Math.min(1, Math.round((this.sdk.settings.volume + change * 0.1) * 10) / 10));
+                this.sdk.saveSettings();
+                this.sdk.playTone(550, 0.05, 'sine');
+            }
+
             if (this.sdk.justPressed('A')) {
                 if (this.pauseIndex === 0) {
                     this.pauseMenuOpen = false;
-                } else {
+                } else if (this.pauseIndex === 2) {
+                    // Redémarrer le jeu
+                    const gameMeta = this.games.find(g => g.id === this.currentGameId);
+                    if (gameMeta) this.activeGame = gameMeta.create(this.sdk);
+                    this.pauseMenuOpen = false;
+                } else if (this.pauseIndex === 3) {
+                    // Enregistrer le temps de jeu
+                    const elapsed = Math.floor((Date.now() - this.gameStartTime) / 1000);
+                    this.playtime[this.currentGameId] = (this.playtime[this.currentGameId] || 0) + elapsed;
+                    this.saveUserData();
+
                     this.activeGame = null;
                     this.pauseMenuOpen = false;
                     this.mode = 'HOME';
@@ -222,8 +375,6 @@ export class ConsoleOS {
 
     drawBackground(theme) {
         this.sdk.clear(theme.bgDark);
-
-        // Particules flottantes d'arrière-plan style Next-Gen
         for (const p of this.particles) {
             this.sdk.circle(p.x, p.y, p.size, `rgba(255, 255, 255, ${p.alpha})`);
         }
@@ -233,16 +384,13 @@ export class ConsoleOS {
         const w = this.sdk.width;
         this.sdk.rect(0, 0, w, 70, theme.bgCard);
 
-        // Mini Logo + Nom de la console
         if (this.miniLogoLoaded) {
             this.sdk.ctx.drawImage(this.miniLogo, 35, 18, 34, 34);
         }
-        this.sdk.text(CONSOLE_CONFIG.consoleName, 80, 35, { color: theme.text, size: 20, bold: true });
+        this.sdk.text(`${CONSOLE_CONFIG.consoleName} — Profil: ${this.sdk.settings.playerName}`, 80, 35, { color: theme.text, size: 18, bold: true });
 
-        // Indicateurs droite : Heure, Batterie et Contrôles actifs
         const now = new Date();
         const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-        
         const padConnected = navigator.getGamepads && Array.from(navigator.getGamepads()).some(gp => gp !== null);
         const controllerIcon = padConnected ? '🎮 Manette' : '⌨ Clavier';
 
@@ -255,6 +403,14 @@ export class ConsoleOS {
         });
     }
 
+    drawNotification(theme) {
+        if (this.notifTimer <= 0 || !this.notification) return;
+        const w = this.sdk.width;
+        this.sdk.rect(w / 2 - 220, 85, 440, 44, theme.bgCard, 10);
+        this.sdk.strokeRect(w / 2 - 220, 85, 440, 44, theme.primary, 2, 10);
+        this.sdk.text(this.notification, w / 2, 107, { color: theme.text, size: 16, align: 'center', bold: true });
+    }
+
     drawHome() {
         const theme = this.sdk.getTheme();
         const w = this.sdk.width;
@@ -262,8 +418,9 @@ export class ConsoleOS {
 
         this.drawBackground(theme);
         this.drawTopBar(theme);
+        this.drawNotification(theme);
 
-        this.sdk.text("BIBLIOTHÈQUE & SYSTÈME", 50, 135, { color: theme.textMuted, size: 14, bold: true });
+        this.sdk.text("BIBLIOTHÈQUE, CATALOGUE & SYSTÈME", 50, 145, { color: theme.textMuted, size: 14, bold: true });
 
         this.sdk.ctx.save();
         this.sdk.ctx.translate(-Math.round(this.scrollX), 0);
@@ -272,14 +429,13 @@ export class ConsoleOS {
         const cardH = 380;
         const gap = 40;
         const startX = 50;
-        const startY = 170;
+        const startY = 175;
 
         for (let i = 0; i < this.totalHomeItems; i++) {
             const x = startX + i * (cardW + gap);
             const y = startY;
             const isSelected = i === this.selectedIndex;
 
-            // Effet de zoom fluide (scale) et lueur (glow) pour la carte active
             this.sdk.ctx.save();
             if (isSelected) {
                 this.sdk.ctx.shadowColor = theme.primary;
@@ -298,42 +454,53 @@ export class ConsoleOS {
 
             if (i < this.games.length) {
                 const game = this.games[i];
+                const pt = Math.floor((this.playtime[game.id] || 0) / 60);
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, game.color, 14);
                 this.sdk.text(game.title, x + 35, y + 110, { color: '#ffffff', size: 24, bold: true });
-                this.sdk.text(game.genre, x + 35, y + 145, { color: 'rgba(255,255,255,0.8)', size: 12 });
+                this.sdk.text(`${game.genre} | ${pt} min jouées`, x + 35, y + 145, { color: 'rgba(255,255,255,0.8)', size: 11 });
 
                 this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText(game.desc, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length) {
-                // Carte Paramètres avec settings.png proportionné et centré proprement
+                // Carte Catalogue
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(6, 182, 212, 0.15)', 14);
+                this.sdk.text('📦 CATALOGUE', x + 35, y + 110, { color: '#06b6d4', size: 26, bold: true });
+                this.sdk.text('EXTENSIONS & JEUX', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                this.sdk.text("Catalogue A-T", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.wrapText("Explorez et activez de nouveaux modules et mini-jeux.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+            } else if (i === this.games.length + 1) {
+                // Carte Trophées
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(234, 179, 8, 0.15)', 14);
+                this.sdk.text('🏆 TROPHÉES', x + 35, y + 110, { color: '#eab308', size: 26, bold: true });
+                this.sdk.text('SUCCÈS & EXPLOITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                this.sdk.text("Vos Succès", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.wrapText("Consultez vos trophées débloqués sur la console.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+            } else if (i === this.games.length + 2) {
+                // Paramètres
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
-                
                 if (this.settingsIconLoaded) {
-                    const iconSize = 92;
-                    const iconX = x + (cardW - iconSize) / 2;
-                    const iconY = y + 20 + (180 - iconSize) / 2;
-                    this.sdk.ctx.drawImage(this.settingsIcon, iconX, iconY, iconSize, iconSize);
+                    this.sdk.ctx.drawImage(this.settingsIcon, x + (cardW - 92) / 2, y + 20 + (180 - 92) / 2, 92, 92);
                 } else {
                     this.sdk.text('⚙', x + cardW / 2, y + 110, { color: theme.primary, size: 50, align: 'center', bold: true });
                 }
-
                 this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Gérez le volume et les thèmes graphiques du système.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.wrapText("Gérez le volume, la musique d'ambiance et les thèmes.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else {
+                // À propos
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
                 this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
                 this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText(`Informations légales et de licence sur ${CONSOLE_CONFIG.consoleName}.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.wrapText(`Informations sur ${CONSOLE_CONFIG.consoleName} v2.0.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             }
 
             this.sdk.ctx.restore();
         }
 
         this.sdk.ctx.restore();
-
-        // Barre d'aide discrète et adaptative en bas
         this.sdk.text("[[Entrée / Tap]] Ouvrir   [[Flèches]] Naviguer", w / 2, h - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
@@ -348,21 +515,68 @@ export class ConsoleOS {
 
         const items = [
             { label: 'Volume Système', value: `${Math.round(this.sdk.settings.volume * 100)}%` },
+            { label: 'Musique Ambiance OS', value: this.sdk.settings.ambientMusic ? 'ACTIVÉE' : 'DÉSACTIVÉE' },
             { label: 'Thème Graphique', value: theme.name }
         ];
 
         items.forEach((item, idx) => {
-            const y = 200 + idx * 90;
+            const y = 190 + idx * 80;
             const selected = idx === this.settingIndex;
 
-            this.sdk.rect(50, y, w - 100, 72, theme.bgCard, 14);
-            if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 78, theme.primary, 2, 16);
+            this.sdk.rect(50, y, w - 100, 64, theme.bgCard, 12);
+            if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 70, theme.primary, 2, 14);
 
-            this.sdk.text(item.label, 80, y + 36, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
-            this.sdk.text(`< ${item.value} >`, w - 80, y + 36, { color: theme.text, size: 18, align: 'right', bold: selected });
+            this.sdk.text(item.label, 80, y + 32, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
+            this.sdk.text(`< ${item.value} >`, w - 80, y + 32, { color: theme.text, size: 18, align: 'right', bold: selected });
         });
 
         this.sdk.text("[[▲/▼]] Changer de ligne   [[◀/▶]] Modifier   [[Échap / B]] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+    }
+
+    drawCatalog() {
+        const theme = this.sdk.getTheme();
+        const w = this.sdk.width;
+
+        this.drawBackground(theme);
+        this.drawTopBar(theme);
+
+        this.sdk.text("CATALOGUE DE JEUX ET EXTENSIONS", 50, 135, { color: theme.text, size: 22, bold: true });
+
+        this.sdk.rect(50, 200, w - 100, 100, theme.bgCard, 14);
+        this.sdk.strokeRect(50, 200, w - 100, 100, theme.primary, 2, 14);
+        this.sdk.text("📦 PACK MODULES OFFICIELS v2.0", 80, 235, { color: theme.primary, size: 20, bold: true });
+        this.sdk.text("Tous les jeux natifs sont installés et prêts à l'emploi (Neon Pulse & Orbit Dash).", 80, 265, { color: theme.textMuted, size: 15 });
+
+        this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+    }
+
+    drawTrophies() {
+        const theme = this.sdk.getTheme();
+        const w = this.sdk.width;
+
+        this.drawBackground(theme);
+        this.drawTopBar(theme);
+
+        this.sdk.text("SALLE DES TROPHÉES ET SUCCÈS", 50, 135, { color: theme.text, size: 22, bold: true });
+
+        const list = [
+            { id: 'first_boot', title: '🏆 Premier Démarrage', desc: 'Allumer la console A-T pour la première fois.' },
+            { id: 'gamer', title: '🎮 Pilote Virtuel', desc: 'Lancer et jouer à un jeu de la bibliothèque.' }
+        ];
+
+        list.forEach((t, idx) => {
+            const y = 190 + idx * 85;
+            const unlocked = !!this.trophies[t.id];
+
+            this.sdk.rect(50, y, w - 100, 70, theme.bgCard, 12);
+            this.sdk.strokeRect(50, y, w - 100, 70, unlocked ? '#eab308' : theme.borderCard, unlocked ? 2 : 1, 12);
+
+            this.sdk.text(t.title, 80, y + 25, { color: unlocked ? '#eab308' : theme.textMuted, size: 18, bold: true });
+            this.sdk.text(t.desc, 80, y + 50, { color: theme.textMuted, size: 14 });
+            this.sdk.text(unlocked ? 'DÉBLOQUÉ' : 'VERROUILLÉ', w - 80, y + 35, { color: unlocked ? '#eab308' : theme.textMuted, size: 14, align: 'right', bold: true });
+        });
+
+        this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
     drawLegal() {
@@ -372,10 +586,10 @@ export class ConsoleOS {
         this.drawBackground(theme);
         this.drawTopBar(theme);
 
-        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName}`, 50, 135, { color: theme.text, size: 22, bold: true });
+        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName} v2.0`, 50, 135, { color: theme.text, size: 22, bold: true });
 
         const lines = [
-            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName}`,
+            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName} (Next-Gen Edition)`,
             `Version OS : ${CONSOLE_CONFIG.osVersion}`,
             `Créateur / Studio : ${CONSOLE_CONFIG.studioName}`,
             `Plateforme de publication : ${CONSOLE_CONFIG.targetStore}`,
@@ -390,7 +604,30 @@ export class ConsoleOS {
         this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
+    drawStandby() {
+        const w = this.sdk.width;
+        const h = this.sdk.height;
+        this.sdk.clear('#030712');
+
+        if (this.miniLogoLoaded) {
+            const logoSize = 120;
+            const bounce = Math.sin(Date.now() / 800) * 15;
+            this.sdk.ctx.drawImage(this.miniLogo, (w - logoSize) / 2, (h - logoSize) / 2 - 30 + bounce, logoSize, logoSize);
+        }
+
+        const now = new Date();
+        const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
+        this.sdk.text(timeStr, w / 2, h / 2 + 60, { color: '#94a3b8', size: 36, align: 'center', bold: true });
+        this.sdk.text("MODE VEILLE — Appuyez sur une touche", w / 2, h - 50, { color: '#475569', size: 14, align: 'center' });
+    }
+
     draw() {
+        // Mode Veille (Standby) activé après 60 secondes d'inactivité dans l'OS
+        if (this.mode === 'HOME' && this.sdk.getIdleTime() > 60) {
+            this.drawStandby();
+            return;
+        }
+
         if (this.mode === 'GAME' && this.activeGame) {
             this.activeGame.draw();
 
@@ -402,17 +639,23 @@ export class ConsoleOS {
                 this.sdk.ctx.fillStyle = 'rgba(3, 7, 18, 0.85)';
                 this.sdk.ctx.fillRect(0, 0, w, h);
 
-                this.sdk.rect(w / 2 - 200, h / 2 - 140, 400, 280, theme.bgCard, 20);
-                this.sdk.strokeRect(w / 2 - 200, h / 2 - 140, 400, 280, theme.primary, 2, 20);
+                this.sdk.rect(w / 2 - 220, h / 2 - 160, 440, 320, theme.bgCard, 20);
+                this.sdk.strokeRect(w / 2 - 220, h / 2 - 160, 440, 320, theme.primary, 2, 20);
 
-                this.sdk.text("PAUSE", w / 2, h / 2 - 90, { color: theme.text, size: 26, align: 'center', bold: true });
+                this.sdk.text("MENU RAPIDE", w / 2, h / 2 - 115, { color: theme.text, size: 26, align: 'center', bold: true });
 
-                const opts = ["Reprendre", "Quitter vers l'OS"];
+                const opts = [
+                    "Reprendre la partie",
+                    `Volume Système : ${Math.round(this.sdk.settings.volume * 100)}%`,
+                    "Redémarrer le jeu",
+                    "Quitter vers le menu"
+                ];
+
                 opts.forEach((o, i) => {
                     const sel = i === this.pauseIndex;
-                    this.sdk.text((sel ? '▶ ' : '   ') + o, w / 2, h / 2 - 10 + i * 50, {
+                    this.sdk.text((sel ? '▶ ' : '   ') + o, w / 2, h / 2 - 45 + i * 55, {
                         color: sel ? theme.primary : theme.textMuted,
-                        size: 20,
+                        size: 18,
                         align: 'center',
                         bold: sel
                     });
@@ -423,6 +666,8 @@ export class ConsoleOS {
 
         if (this.mode === 'HOME') this.drawHome();
         else if (this.mode === 'SETTINGS') this.drawSettings();
+        else if (this.mode === 'CATALOG') this.drawCatalog();
+        else if (this.mode === 'TROPHIES') this.drawTrophies();
         else if (this.mode === 'LEGAL') this.drawLegal();
     }
 }

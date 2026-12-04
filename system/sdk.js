@@ -18,23 +18,26 @@ export class ConsoleSDK {
         this.keyboardKeys = { ...this.keys };
 
         this.audioCtx = null;
+        this.lastInputTime = Date.now();
         this.initInputs();
     }
 
     loadSettings() {
         try {
-            const saved = JSON.parse(localStorage.getItem('a_t_settings'));
+            const saved = JSON.parse(localStorage.getItem('at_settings_v2'));
             if (saved) return saved;
         } catch (e) {}
         return {
             volume: 0.7,
-            theme: CONSOLE_CONFIG.defaultTheme
+            theme: CONSOLE_CONFIG.defaultTheme,
+            ambientMusic: true,
+            playerName: "Joueur 01"
         };
     }
 
     saveSettings() {
         try {
-            localStorage.setItem('a_t_settings', JSON.stringify(this.settings));
+            localStorage.setItem('at_settings_v2', JSON.stringify(this.settings));
         } catch (e) {}
         this.applyThemeCSS();
     }
@@ -98,6 +101,7 @@ export class ConsoleSDK {
         };
 
         window.addEventListener('keydown', (e) => {
+            this.lastInputTime = Date.now();
             if (keyMap[e.code]) {
                 e.preventDefault();
                 this.keyboardKeys[keyMap[e.code]] = true;
@@ -105,11 +109,14 @@ export class ConsoleSDK {
         });
 
         window.addEventListener('keyup', (e) => {
+            this.lastInputTime = Date.now();
             if (keyMap[e.code]) {
                 e.preventDefault();
                 this.keyboardKeys[keyMap[e.code]] = false;
             }
         });
+
+        window.addEventListener('pointerdown', () => { this.lastInputTime = Date.now(); });
     }
 
     updateInputs() {
@@ -130,8 +137,14 @@ export class ConsoleSDK {
         }
 
         for (const k of Object.keys(this.keys)) {
-            this.keys[k] = this.keyboardKeys[k] || gpKeys[k];
+            const active = this.keyboardKeys[k] || gpKeys[k];
+            if (active && !this.keys[k]) this.lastInputTime = Date.now();
+            this.keys[k] = active;
         }
+    }
+
+    getIdleTime() {
+        return (Date.now() - this.lastInputTime) / 1000;
     }
 
     isDown(btn) { return !!this.keys[btn]; }

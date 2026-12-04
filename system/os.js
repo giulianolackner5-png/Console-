@@ -13,6 +13,12 @@ export class ConsoleOS {
         this.pauseIndex = 0;
         this.scrollX = 0;
 
+        // Chargement de l'icône personnalisée settings.png pour la carte Paramètres
+        this.settingsIcon = new Image();
+        this.settingsIconLoaded = false;
+        this.settingsIcon.onload = () => { this.settingsIconLoaded = true; };
+        this.settingsIcon.src = './settings.png';
+
         this.games = [
             {
                 id: 'neon_pulse',
@@ -154,9 +160,6 @@ export class ConsoleOS {
         this.activeGame.update();
     }
 
-    /**
-     * Utilitaire interne pour couper proprement un texte long en plusieurs lignes (Word Wrap)
-     */
     wrapText(text, x, y, maxWidth, lineHeight, size, color) {
         const words = text.split(' ');
         let line = '';
@@ -233,12 +236,19 @@ export class ConsoleOS {
                 this.sdk.text(game.genre, x + 35, y + 145, { color: 'rgba(255,255,255,0.8)', size: 12 });
 
                 this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                // Utilisation du retour à la ligne automatique (Word Wrap) pour empêcher tout débordement
                 this.wrapText(game.desc, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length) {
+                // Carte Paramètres avec affichage de l'image settings.png centrée proprement
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
-                this.sdk.text('⚙ PARAMÈTRES', x + 35, y + 110, { color: theme.primary, size: 26, bold: true });
-                this.sdk.text('SYSTÈMES & THÈMES', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+                
+                if (this.settingsIconLoaded) {
+                    const iconSize = 90;
+                    const iconX = x + (cardW - iconSize) / 2;
+                    const iconY = y + 20 + (180 - iconSize) / 2;
+                    this.sdk.ctx.drawImage(this.settingsIcon, iconX, iconY, iconSize, iconSize);
+                } else {
+                    this.sdk.text('⚙', x + cardW / 2, y + 110, { color: theme.primary, size: 50, align: 'center', bold: true });
+                }
 
                 this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText("Gérez le volume et les thèmes du système.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);

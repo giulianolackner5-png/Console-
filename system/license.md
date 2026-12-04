@@ -1,4 +1,4 @@
-<!--
+
 ========================================================================
 🛑 STOP ! ACCÈS RESTREINT - ZONE RÉSERVÉE AUX ADMINISTRATEURS 🛑
 ========================================================================
@@ -20,4 +20,4 @@ projet auprès de GitHub et des autorités compétentes.
 
 Si tu n'es pas un administrateur autorisé, merci de fermer ce fichier.
 ========================================================================
--->
+

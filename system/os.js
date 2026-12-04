@@ -13,7 +13,33 @@ export class ConsoleOS {
         this.pauseIndex = 0;
         this.scrollX = 0;
 
-        // Chargement de l'icône personnalisée settings.png pour la carte Paramètres
+        // Animations fluides & Particules d'arrière-plan
+        this.animTimer = 0;
+        this.particles = Array.from({ length: 25 }, () => ({
+            x: Math.random() * sdk.width,
+            y: Math.random() * sdk.height,
+            size: 1 + Math.random() * 2.5,
+            speed: 0.2 + Math.random() * 0.6,
+            alpha: 0.1 + Math.random() * 0.4
+        }));
+
+        // Gestion Batterie API
+        this.batteryLevel = 100;
+        this.isCharging = false;
+        if (navigator.getBattery) {
+            navigator.getBattery().then(bat => {
+                this.updateBattery(bat);
+                bat.addEventListener('levelchange', () => this.updateBattery(bat));
+                bat.addEventListener('chargingchange', () => this.updateBattery(bat));
+            });
+        }
+
+        // Chargement du logo de démarrage miniature et de l'icône Paramètres
+        this.miniLogo = new Image();
+        this.miniLogoLoaded = false;
+        this.miniLogo.onload = () => { this.miniLogoLoaded = true; };
+        this.miniLogo.src = './logo.png';
+
         this.settingsIcon = new Image();
         this.settingsIconLoaded = false;
         this.settingsIcon.onload = () => { this.settingsIconLoaded = true; };
@@ -25,7 +51,7 @@ export class ConsoleOS {
                 title: 'NEON PULSE',
                 genre: 'RYTHME / ARCADE',
                 color: '#6366f1',
-                desc: 'Surfez sur les ondes sonores et détruisez les flux néons.',
+                desc: 'Surfez sur les ondes sonores et détruisez les flux néons en rythme.',
                 create: (sdk) => new NeonPulseGame(sdk)
             },
             {
@@ -33,7 +59,7 @@ export class ConsoleOS {
                 title: 'ORBIT DASH',
                 genre: 'AGILITÉ / ESPACE',
                 color: '#10b981',
-                desc: 'Naviguez entre les orbites gravitationnelles en haute définition.',
+                desc: 'Naviguez habilement entre les orbites gravitationnelles en HD.',
                 create: (sdk) => new OrbitDashGame(sdk)
             }
         ];
@@ -41,7 +67,23 @@ export class ConsoleOS {
         this.totalHomeItems = this.games.length + 2;
     }
 
+    updateBattery(bat) {
+        this.batteryLevel = Math.round(bat.level * 100);
+        this.isCharging = bat.charging;
+    }
+
     update() {
+        this.animTimer += 0.02;
+
+        // Mise à jour des particules d'arrière-plan
+        for (const p of this.particles) {
+            p.y -= p.speed;
+            if (p.y < 0) {
+                p.y = this.sdk.height;
+                p.x = Math.random() * this.sdk.width;
+            }
+        }
+
         if (this.mode === 'GAME' && this.activeGame) {
             this.updateInGame();
             return;
@@ -93,11 +135,11 @@ export class ConsoleOS {
         const themeKeys = Object.keys(CONSOLE_CONFIG.themes);
 
         if (this.sdk.justPressed('DOWN')) {
-            this.settingIndex = (this.settingIndex + 1) % 3;
+            this.settingIndex = (this.settingIndex + 1) % 2;
             this.sdk.playTone(480, 0.05, 'sine');
         }
         if (this.sdk.justPressed('UP')) {
-            this.settingIndex = (this.settingIndex - 1 + 3) % 3;
+            this.settingIndex = (this.settingIndex - 1 + 2) % 2;
             this.sdk.playTone(480, 0.05, 'sine');
         }
 
@@ -106,10 +148,6 @@ export class ConsoleOS {
             if (this.settingIndex === 0) {
                 this.sdk.settings.volume = Math.max(0, Math.min(1, Math.round((this.sdk.settings.volume + change * 0.1) * 10) / 10));
             } else if (this.settingIndex === 1) {
-                const modes = ['auto', 'on', 'off'];
-                const idx = (modes.indexOf(this.sdk.settings.touchMode) + change + modes.length) % modes.length;
-                this.sdk.settings.touchMode = modes[idx];
-            } else if (this.settingIndex === 2) {
                 const idx = (themeKeys.indexOf(this.sdk.settings.theme) + change + themeKeys.length) % themeKeys.length;
                 this.sdk.settings.theme = themeKeys[idx];
             }
@@ -171,8 +209,7 @@ export class ConsoleOS {
         for (let i = 0; i < words.length; i++) {
             const testLine = line + words[i] + ' ';
             const metrics = this.sdk.ctx.measureText(testLine);
-            const testWidth = metrics.width;
-            if (testWidth > maxWidth && i > 0) {
+            if (metrics.width > maxWidth && i > 0) {
                 this.sdk.ctx.fillText(line, x, currentY);
                 line = words[i] + ' ';
                 currentY += lineHeight;
@@ -183,17 +220,37 @@ export class ConsoleOS {
         this.sdk.ctx.fillText(line, x, currentY);
     }
 
+    drawBackground(theme) {
+        this.sdk.clear(theme.bgDark);
+
+        // Particules flottantes d'arrière-plan style Next-Gen
+        for (const p of this.particles) {
+            this.sdk.circle(p.x, p.y, p.size, `rgba(255, 255, 255, ${p.alpha})`);
+        }
+    }
+
     drawTopBar(theme) {
         const w = this.sdk.width;
         this.sdk.rect(0, 0, w, 70, theme.bgCard);
 
-        this.sdk.text(CONSOLE_CONFIG.consoleName, 50, 35, { color: theme.text, size: 20, bold: true });
+        // Mini Logo + Nom de la console
+        if (this.miniLogoLoaded) {
+            this.sdk.ctx.drawImage(this.miniLogo, 35, 18, 34, 34);
+        }
+        this.sdk.text(CONSOLE_CONFIG.consoleName, 80, 35, { color: theme.text, size: 20, bold: true });
 
+        // Indicateurs droite : Heure, Batterie et Contrôles actifs
         const now = new Date();
         const timeStr = now.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' });
-        this.sdk.text(`${CONSOLE_CONFIG.targetStore.toUpperCase()} | ${timeStr}`, w - 50, 35, {
+        
+        const padConnected = navigator.getGamepads && Array.from(navigator.getGamepads()).some(gp => gp !== null);
+        const controllerIcon = padConnected ? '🎮 Manette' : '⌨ Clavier';
+
+        const infoStr = `${controllerIcon}  |  ⚡ ${this.batteryLevel}%${this.isCharging ? ' 🔌' : ''}  |  ${CONSOLE_CONFIG.targetStore.toUpperCase()}  |  ${timeStr}`;
+
+        this.sdk.text(infoStr, w - 50, 35, {
             color: theme.textMuted,
-            size: 16,
+            size: 14,
             align: 'right'
         });
     }
@@ -203,10 +260,10 @@ export class ConsoleOS {
         const w = this.sdk.width;
         const h = this.sdk.height;
 
-        this.sdk.clear(theme.bgDark);
+        this.drawBackground(theme);
         this.drawTopBar(theme);
 
-        this.sdk.text("BIBLIOTHÈQUE DE JEUX & SYSTÈME", 50, 140, { color: theme.textMuted, size: 14, bold: true });
+        this.sdk.text("BIBLIOTHÈQUE & SYSTÈME", 50, 135, { color: theme.textMuted, size: 14, bold: true });
 
         this.sdk.ctx.save();
         this.sdk.ctx.translate(-Math.round(this.scrollX), 0);
@@ -215,12 +272,22 @@ export class ConsoleOS {
         const cardH = 380;
         const gap = 40;
         const startX = 50;
-        const startY = 175;
+        const startY = 170;
 
         for (let i = 0; i < this.totalHomeItems; i++) {
             const x = startX + i * (cardW + gap);
             const y = startY;
             const isSelected = i === this.selectedIndex;
+
+            // Effet de zoom fluide (scale) et lueur (glow) pour la carte active
+            this.sdk.ctx.save();
+            if (isSelected) {
+                this.sdk.ctx.shadowColor = theme.primary;
+                this.sdk.ctx.shadowBlur = 25;
+                this.sdk.ctx.translate(x + cardW / 2, y + cardH / 2);
+                this.sdk.ctx.scale(1.03, 1.03);
+                this.sdk.ctx.translate(-(x + cardW / 2), -(y + cardH / 2));
+            }
 
             this.sdk.rect(x, y, cardW, cardH, theme.bgCard, 20);
             if (isSelected) {
@@ -238,11 +305,11 @@ export class ConsoleOS {
                 this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText(game.desc, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length) {
-                // Carte Paramètres avec affichage de l'image settings.png centrée proprement
+                // Carte Paramètres avec settings.png proportionné et centré proprement
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
                 
                 if (this.settingsIconLoaded) {
-                    const iconSize = 90;
+                    const iconSize = 92;
                     const iconX = x + (cardW - iconSize) / 2;
                     const iconY = y + 20 + (180 - iconSize) / 2;
                     this.sdk.ctx.drawImage(this.settingsIcon, iconX, iconY, iconSize, iconSize);
@@ -251,30 +318,33 @@ export class ConsoleOS {
                 }
 
                 this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Gérez le volume et les thèmes du système.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.wrapText("Gérez le volume et les thèmes graphiques du système.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else {
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
                 this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
                 this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText(`Informations légales sur ${CONSOLE_CONFIG.consoleName}.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.wrapText(`Informations légales et de licence sur ${CONSOLE_CONFIG.consoleName}.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             }
+
+            this.sdk.ctx.restore();
         }
 
         this.sdk.ctx.restore();
 
-        this.sdk.text("[◀/▶] Naviguer   [A] Sélectionner", w / 2, h - 35, { color: theme.textMuted, size: 14, align: 'center' });
+        // Barre d'aide discrète et adaptative en bas
+        this.sdk.text("[[Entrée / Tap]] Ouvrir   [[Flèches]] Naviguer", w / 2, h - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
     drawSettings() {
         const theme = this.sdk.getTheme();
         const w = this.sdk.width;
 
-        this.sdk.clear(theme.bgDark);
+        this.drawBackground(theme);
         this.drawTopBar(theme);
 
-        this.sdk.text("PARAMÈTRES DU SYSTÈME", 50, 140, { color: theme.text, size: 22, bold: true });
+        this.sdk.text("PARAMÈTRES DU SYSTÈME", 50, 135, { color: theme.text, size: 22, bold: true });
 
         const items = [
             { label: 'Volume Système', value: `${Math.round(this.sdk.settings.volume * 100)}%` },
@@ -282,27 +352,27 @@ export class ConsoleOS {
         ];
 
         items.forEach((item, idx) => {
-            const y = 200 + idx * 80;
+            const y = 200 + idx * 90;
             const selected = idx === this.settingIndex;
 
-            this.sdk.rect(50, y, w - 100, 64, theme.bgCard, 12);
-            if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 70, theme.primary, 2, 14);
+            this.sdk.rect(50, y, w - 100, 72, theme.bgCard, 14);
+            if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 78, theme.primary, 2, 16);
 
-            this.sdk.text(item.label, 80, y + 32, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
-            this.sdk.text(`< ${item.value} >`, w - 80, y + 32, { color: theme.text, size: 18, align: 'right', bold: selected });
+            this.sdk.text(item.label, 80, y + 36, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
+            this.sdk.text(`< ${item.value} >`, w - 80, y + 36, { color: theme.text, size: 18, align: 'right', bold: selected });
         });
 
-        this.sdk.text("[▲/▼] Changer de ligne   [◀/▶] Modifier   [B] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+        this.sdk.text("[[▲/▼]] Changer de ligne   [[◀/▶]] Modifier   [[Échap / B]] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
     drawLegal() {
         const theme = this.sdk.getTheme();
         const w = this.sdk.width;
 
-        this.sdk.clear(theme.bgDark);
+        this.drawBackground(theme);
         this.drawTopBar(theme);
 
-        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName}`, 50, 140, { color: theme.text, size: 22, bold: true });
+        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName}`, 50, 135, { color: theme.text, size: 22, bold: true });
 
         const lines = [
             `Console Virtuelle : ${CONSOLE_CONFIG.consoleName}`,
@@ -314,10 +384,10 @@ export class ConsoleOS {
         ];
 
         lines.forEach((l, i) => {
-            this.sdk.text(l, 50, 210 + i * 40, { color: i === 2 ? theme.primary : theme.textMuted, size: 16 });
+            this.sdk.text(l, 50, 205 + i * 42, { color: i === 2 ? theme.primary : theme.textMuted, size: 16 });
         });
 
-        this.sdk.text("[B] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+        this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
     draw() {

@@ -1,10 +1,11 @@
-const CACHE_NAME = 'aether-one-cache-v2';
+const CACHE_NAME = 'at-console-v2';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
     './style.css',
     './config.js',
     './manifest.json',
+    './logo.png',
     './system/bios.js',
     './system/os.js',
     './system/sdk.js',
@@ -30,10 +31,21 @@ self.addEventListener('activate', (event) => {
     self.clients.claim();
 });
 
+// Stratégie "Network First" : Essaie le réseau en priorité, met à jour le cache et bascule sur le cache si hors-ligne
 self.addEventListener('fetch', (event) => {
     event.respondWith(
-        caches.match(event.request).then((cachedResponse) => {
-            return cachedResponse || fetch(event.request);
-        })
+        fetch(event.request)
+            .then((networkResponse) => {
+                if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
+                    const responseClone = networkResponse.clone();
+                    caches.open(CACHE_NAME).then((cache) => {
+                        cache.put(event.request, responseClone);
+                    });
+                }
+                return networkResponse;
+            })
+            .catch(() => {
+                return caches.match(event.request);
+            })
     );
 });

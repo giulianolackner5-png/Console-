@@ -16,9 +16,9 @@ class ConsoleBIOS {
         if (nameEl) nameEl.textContent = CONSOLE_CONFIG.consoleName;
 
         this.logoImage = new Image();
-        this.logoImage.src = './logo.png';
         this.logoLoaded = false;
         this.logoImage.onload = () => { this.logoLoaded = true; };
+        this.logoImage.src = './logo.png';
 
         this.registerServiceWorker();
         this.bindPowerButton();
@@ -56,6 +56,12 @@ class ConsoleBIOS {
     }
 
     startBoot() {
+        // Sécurité : n'amorce le démarrage que si le logo est complètement chargé en mémoire
+        if (!this.logoLoaded) {
+            setTimeout(() => this.startBoot(), 50);
+            return;
+        }
+
         this.state = 'BOOTING';
         this.bootTimer = 0;
         this.playBootSound();
@@ -66,16 +72,14 @@ class ConsoleBIOS {
         const w = this.sdk.width;
         const h = this.sdk.height;
 
-        // Fond blanc pur exigé
         this.sdk.clear('#FFFFFF');
 
-        // Animation d'apparition / disparition en fondu (globalAlpha) synchronisée
         const progress = this.bootTimer / this.bootDuration;
         let alpha = 0;
         if (progress < 0.25) {
-            alpha = progress / 0.25; // Fade in
+            alpha = progress / 0.25;
         } else if (progress > 0.75) {
-            alpha = (1 - progress) / 0.25; // Fade out
+            alpha = (1 - progress) / 0.25;
         } else {
             alpha = 1;
         }
@@ -84,13 +88,27 @@ class ConsoleBIOS {
         this.sdk.ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
 
         if (this.logoLoaded) {
-            const logoSize = 180;
-            this.sdk.ctx.drawImage(this.logoImage, (w - logoSize) / 2, (h - logoSize) / 2 - 20, logoSize, logoSize);
+            // Calcul automatique du ratio 'contain' pour un affichage plein écran proportionné sans déformation
+            const imgRatio = this.logoImage.width / this.logoImage.height;
+            const screenRatio = w / h;
+            let drawW, drawH, drawX, drawY;
+
+            if (imgRatio > screenRatio) {
+                drawW = w * 0.75;
+                drawH = drawW / imgRatio;
+            } else {
+                drawH = h * 0.65;
+                drawW = drawH * imgRatio;
+            }
+            drawX = (w - drawW) / 2;
+            drawY = (h - drawH) / 2 - 20;
+
+            this.sdk.ctx.drawImage(this.logoImage, drawX, drawY, drawW, drawH);
         }
 
-        this.sdk.text(CONSOLE_CONFIG.consoleName, w / 2, h / 2 + 110, {
+        this.sdk.text(CONSOLE_CONFIG.consoleName, w / 2, h - 90, {
             color: '#0f172a',
-            size: 32,
+            size: 28,
             align: 'center',
             bold: true
         });

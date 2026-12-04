@@ -1,4 +1,4 @@
-const CACHE_NAME = 'at-console-v2';
+const CACHE_NAME = 'at-console-v4';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -6,6 +6,7 @@ const ASSETS_TO_CACHE = [
     './config.js',
     './manifest.json',
     './logo.png',
+    './settings.png',
     './system/bios.js',
     './system/os.js',
     './system/sdk.js',
@@ -31,7 +32,6 @@ self.addEventListener('activate', (event) => {
     self.clients.claim();
 });
 
-// Stratégie "Network First" : Essaie le réseau en priorité, met à jour le cache et bascule sur le cache si hors-ligne
 self.addEventListener('fetch', (event) => {
     event.respondWith(
         fetch(event.request)

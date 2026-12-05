@@ -1,4 +1,4 @@
 {
-  "version": "2.1.0",
-  "notes": "Client YouTube complet et système de mise à jour automatique."
+  "version": "2.2.0",
+  "notes": "Ajout du Launcher HTML (importation de jeux/apps) et du Mode Développeur complet (Moniteur FPS, Console de logs et Éditeur de code)."
 }

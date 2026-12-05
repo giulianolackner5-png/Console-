@@ -1,5 +1,10 @@
 import { CONSOLE_CONFIG } from '../config.js';
 
+/**
+ * CONSOLE SDK (A-T v2.2 - Keyboard Input Fix)
+ * Gère le canvas, le contexte 2D, l'audio synthétique et l'entrée utilisateur
+ * avec exclusion automatique des champs de texte (<input>, <textarea>, contenteditable).
+ */
 export class ConsoleSDK {
     constructor(canvas) {
         this.canvas = canvas;
@@ -31,7 +36,8 @@ export class ConsoleSDK {
             volume: 0.7,
             theme: CONSOLE_CONFIG.defaultTheme,
             ambientMusic: true,
-            playerName: "Joueur 01"
+            playerName: "Joueur 01",
+            devMode: false
         };
     }
 
@@ -67,26 +73,28 @@ export class ConsoleSDK {
     playTone(freq, duration = 0.15, type = 'sine', slideTo = null) {
         if (!this.audioCtx || this.settings.volume <= 0) return;
 
-        const now = this.audioCtx.currentTime;
-        const osc = this.audioCtx.createOscillator();
-        const gain = this.audioCtx.createGain();
+        try {
+            const now = this.audioCtx.currentTime;
+            const osc = this.audioCtx.createOscillator();
+            const gain = this.audioCtx.createGain();
 
-        osc.type = type;
-        osc.frequency.setValueAtTime(freq, now);
-        if (slideTo) {
-            osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
-        }
+            osc.type = type;
+            osc.frequency.setValueAtTime(freq, now);
+            if (slideTo) {
+                osc.frequency.exponentialRampToValueAtTime(slideTo, now + duration);
+            }
 
-        const vol = this.settings.volume * 0.15;
-        gain.gain.setValueAtTime(0.001, now);
-        gain.gain.linearRampToValueAtTime(vol, now + 0.02);
-        gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
+            const vol = this.settings.volume * 0.15;
+            gain.gain.setValueAtTime(0.001, now);
+            gain.gain.linearRampToValueAtTime(vol, now + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, now + duration);
 
-        osc.connect(gain);
-        gain.connect(this.audioCtx.destination);
+            osc.connect(gain);
+            gain.connect(this.audioCtx.destination);
 
-        osc.start(now);
-        osc.stop(now + duration);
+            osc.start(now);
+            osc.stop(now + duration);
+        } catch (e) {}
     }
 
     initInputs() {
@@ -101,6 +109,13 @@ export class ConsoleSDK {
         };
 
         window.addEventListener('keydown', (e) => {
+            // CORRECTION CLAVIER : Si l'utilisateur tape dans un input, textarea ou contenteditable, on ignore l'interception SDK
+            const activeTag = document.activeElement ? document.activeElement.tagName.toUpperCase() : '';
+            const isEditable = document.activeElement && document.activeElement.isContentEditable;
+            if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || isEditable) {
+                return;
+            }
+
             this.lastInputTime = Date.now();
             if (keyMap[e.code]) {
                 e.preventDefault();
@@ -109,6 +124,12 @@ export class ConsoleSDK {
         });
 
         window.addEventListener('keyup', (e) => {
+            const activeTag = document.activeElement ? document.activeElement.tagName.toUpperCase() : '';
+            const isEditable = document.activeElement && document.activeElement.isContentEditable;
+            if (activeTag === 'INPUT' || activeTag === 'TEXTAREA' || isEditable) {
+                return;
+            }
+
             this.lastInputTime = Date.now();
             if (keyMap[e.code]) {
                 e.preventDefault();

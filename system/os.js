@@ -2,6 +2,8 @@ import { CONSOLE_CONFIG } from '../config.js';
 import { NeonPulseGame } from '../games/neon_pulse.js';
 import { OrbitDashGame } from '../games/orbit_dash.js';
 import { YouTubeApp } from '../apps/youtube.js';
+import { HtmlLauncherApp } from '../apps/html_launcher.js';
+import { DevModeApp } from '../apps/dev_mode.js';
 
 export class ConsoleOS {
     constructor(sdk) {
@@ -52,6 +54,7 @@ export class ConsoleOS {
         this.ambientGain = null;
         this.ambientPlaying = false;
 
+        // Jeux natifs
         this.games = [
             {
                 id: 'neon_pulse',
@@ -71,23 +74,51 @@ export class ConsoleOS {
             }
         ];
 
-        this.totalHomeItems = this.games.length + 5;
+        // Cartouches HTML personnalisées chargées depuis localStorage
+        this.loadCustomCartridges();
+        this.updateTotalItems();
+
         this.gameStartTime = 0;
         this.notification = null;
         this.notifTimer = 0;
 
-        // Variables du Système OTA (Mise à jour automatique)
+        // Variables du Système OTA & Mode Développeur
         this.updateProgress = 0;
         this.updateStatusText = '';
         this.remoteVersionInfo = null;
+        this.versionClicks = 0; // Pour activer le mode dev en cliquant 5 fois sur la version
 
-        // Vérification silencieuse des mises à jour au démarrage
         this.checkForUpdates(true);
     }
 
-    /**
-     * SYSTÈME DE MISE À JOUR AUTOMATIQUE (OTA)
-     */
+    loadCustomCartridges() {
+        try {
+            const saved = JSON.parse(localStorage.getItem('at_html_cartridges'));
+            if (Array.isArray(saved)) {
+                this.customCartridges = saved;
+            } else {
+                this.customCartridges = [];
+            }
+        } catch (e) {
+            this.customCartridges = [];
+        }
+    }
+
+    refreshCustomCartridges() {
+        this.loadCustomCartridges();
+        this.updateTotalItems();
+        if (this.selectedIndex >= this.totalHomeItems) {
+            this.selectedIndex = this.totalHomeItems - 1;
+        }
+    }
+
+    updateTotalItems() {
+        // Jeux natifs + Cartouches HTML + Catalogue + Trophées + YouTube + (Dev Kit si activé) + Paramètres + À propos
+        let count = this.games.length + this.customCartridges.length + 4; // Catalogue, Trophées, YouTube, Paramètres, À propos
+        if (this.sdk.settings.devMode) count += 1;
+        this.totalHomeItems = count;
+    }
+
     async checkForUpdates(silent = false) {
         if (!silent) {
             this.showNotification('🔍 Recherche de mises à jour en ligne...');
@@ -123,7 +154,6 @@ export class ConsoleOS {
         this.updateProgress = 45;
         this.updateStatusText = 'Nettoyage des anciens fichiers en cache...';
 
-        // 1. Suppression de tous les caches du navigateur
         if ('caches' in window) {
             try {
                 const keys = await caches.keys();
@@ -135,7 +165,6 @@ export class ConsoleOS {
         this.updateProgress = 75;
         this.updateStatusText = 'Mise à jour du Service Worker Xstore...';
 
-        // 2. Désinscription des anciens Service Workers
         if ('serviceWorker' in navigator) {
             try {
                 const registrations = await navigator.serviceWorker.getRegistrations();
@@ -148,7 +177,6 @@ export class ConsoleOS {
         this.updateStatusText = 'Installation terminée ! Redémarrage de la console...';
         this.sdk.playTone(880, 0.25, 'sine');
 
-        // 3. Enregistrement de la version dans localStorage et rechargement forcé
         localStorage.setItem('at_installed_version', versionData.version);
 
         await new Promise(r => setTimeout(r, 900));
@@ -308,7 +336,12 @@ export class ConsoleOS {
 
         if (this.sdk.justPressed('A')) {
             this.sdk.playTone(740, 0.08, 'sine');
-            if (this.selectedIndex < this.games.length) {
+
+            const numGames = this.games.length;
+            const numCustom = this.customCartridges.length;
+
+            if (this.selectedIndex < numGames) {
+                // Jeu natif
                 const gameMeta = this.games[this.selectedIndex];
                 this.activeGame = gameMeta.create(this.sdk);
                 this.currentGameId = gameMeta.id;
@@ -316,25 +349,43 @@ export class ConsoleOS {
                 this.pauseMenuOpen = false;
                 this.mode = 'GAME';
                 this.checkTrophy('game_played');
-            } else if (this.selectedIndex === this.games.length) {
-                this.mode = 'CATALOG';
-            } else if (this.selectedIndex === this.games.length + 1) {
-                this.mode = 'TROPHIES';
-            } else if (this.selectedIndex === this.games.length + 2) {
+            } else if (this.selectedIndex < numGames + numCustom) {
+                // Cartouche HTML personnalisée
+                const customCart = this.customCartridges[this.selectedIndex - numGames];
                 this.stopAmbientMusic();
-                this.activeApp = new YouTubeApp(this);
-            } else if (this.selectedIndex === this.games.length + 3) {
-                this.settingIndex = 0;
-                this.mode = 'SETTINGS';
+                const htmlApp = new HtmlLauncherApp(this);
+                htmlApp.launchCartridge(customCart);
             } else {
-                this.mode = 'LEGAL';
+                const sysIndex = this.selectedIndex - (numGames + numCustom);
+                if (sysIndex === 0) {
+                    // Catalogue & Launcher HTML Manager
+                    this.stopAmbientMusic();
+                    this.activeApp = new HtmlLauncherApp(this);
+                } else if (sysIndex === 1) {
+                    this.mode = 'TROPHIES';
+                } else if (sysIndex === 2) {
+                    this.stopAmbientMusic();
+                    this.activeApp = new YouTubeApp(this);
+                } else if (this.sdk.settings.devMode && sysIndex === 3) {
+                    // A-T Dev Kit
+                    this.stopAmbientMusic();
+                    this.activeApp = new DevModeApp(this);
+                } else {
+                    const settingsOffset = this.sdk.settings.devMode ? 4 : 3;
+                    if (sysIndex === settingsOffset) {
+                        this.settingIndex = 0;
+                        this.mode = 'SETTINGS';
+                    } else {
+                        this.mode = 'LEGAL';
+                    }
+                }
             }
         }
     }
 
     updateSettings() {
         const themeKeys = Object.keys(CONSOLE_CONFIG.themes);
-        const totalSettings = 4; // Volume, Musique, Thème, Mise à jour OTA
+        const totalSettings = 5; // Volume, Musique, Thème, Mode Développeur, Mise à jour OTA
 
         if (this.sdk.justPressed('DOWN')) {
             this.settingIndex = (this.settingIndex + 1) % totalSettings;
@@ -360,8 +411,12 @@ export class ConsoleOS {
                 this.sdk.settings.theme = themeKeys[idx];
                 this.sdk.saveSettings();
                 this.sdk.playTone(600, 0.06, 'sine');
-            } else if (this.settingIndex === 3 && this.sdk.justPressed('A')) {
-                // Déclenchement manuel de la recherche ou réinstallation forcée OTA
+            } else if (this.settingIndex === 3) {
+                this.sdk.settings.devMode = !this.sdk.settings.devMode;
+                this.sdk.saveSettings();
+                this.updateTotalItems();
+                this.sdk.playTone(700, 0.06, 'sine');
+            } else if (this.settingIndex === 4 && this.sdk.justPressed('A')) {
                 this.checkForUpdates(false);
             }
         }
@@ -522,7 +577,6 @@ export class ConsoleOS {
             align: 'center'
         });
 
-        // Barre de progression moderne
         const barW = 460;
         const barH = 14;
         const barX = (w - barW) / 2;
@@ -549,7 +603,7 @@ export class ConsoleOS {
         this.drawTopBar(theme);
         this.drawNotification(theme);
 
-        this.sdk.text("BIBLIOTHÈQUE, APPLICATIONS & SYSTÈME", 50, 145, { color: theme.textMuted, size: 14, bold: true });
+        this.sdk.text("BIBLIOTHÈQUE, CARTOUCHES HTML & SYSTÈME", 50, 145, { color: theme.textMuted, size: 14, bold: true });
 
         this.sdk.ctx.save();
         this.sdk.ctx.translate(-Math.round(this.scrollX), 0);
@@ -559,6 +613,9 @@ export class ConsoleOS {
         const gap = 40;
         const startX = 50;
         const startY = 175;
+
+        const numGames = this.games.length;
+        const numCustom = this.customCartridges.length;
 
         for (let i = 0; i < this.totalHomeItems; i++) {
             const x = startX + i * (cardW + gap);
@@ -581,7 +638,8 @@ export class ConsoleOS {
                 this.sdk.strokeRect(x, y, cardW, cardH, theme.borderCard, 1, 20);
             }
 
-            if (i < this.games.length) {
+            if (i < numGames) {
+                // Jeux natifs
                 const game = this.games[i];
                 const pt = Math.floor((this.playtime[game.id] || 0) / 60);
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, game.color, 14);
@@ -590,50 +648,71 @@ export class ConsoleOS {
 
                 this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText(game.desc, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
-            } else if (i === this.games.length) {
-                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(6, 182, 212, 0.15)', 14);
-                this.sdk.text('📦 CATALOGUE', x + 35, y + 110, { color: '#06b6d4', size: 26, bold: true });
-                this.sdk.text('EXTENSIONS & JEUX', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+            } else if (i < numGames + numCustom) {
+                // Cartouches HTML personnalisées
+                const cart = this.customCartridges[i - numGames];
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, cart.color || '#6366f1', 14);
+                this.sdk.text('🌐 CARTOUCHE HTML', x + 35, y + 110, { color: '#ffffff', size: 22, bold: true });
+                this.sdk.text('APP WEB / JEU PERSO', x + 35, y + 145, { color: 'rgba(255,255,255,0.8)', size: 11 });
 
-                this.sdk.text("Catalogue A-T", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Explorez et activez de nouveaux modules et mini-jeux.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
-            } else if (i === this.games.length + 1) {
-                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(234, 179, 8, 0.15)', 14);
-                this.sdk.text('🏆 TROPHÉES', x + 35, y + 110, { color: '#eab308', size: 26, bold: true });
-                this.sdk.text('SUCCÈS & EXPLOITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
-
-                this.sdk.text("Vos Succès", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Consultez vos trophées débloqués sur la console.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
-            } else if (i === this.games.length + 2) {
-                // Carte YouTube avec icône moderne rouge et blanc
-                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(255, 0, 0, 0.18)', 14);
-                
-                // Dessin du badge iconique rouge et blanc YouTube
-                const badgeW = 84;
-                const badgeH = 58;
-                const bx = x + (cardW - badgeW) / 2;
-                const by = y + 20 + (180 - badgeH) / 2;
-                this.sdk.rect(bx, by, badgeW, badgeH, '#ff0000', 14);
-                this.sdk.text('▶', x + cardW / 2 + 2, by + badgeH / 2 + 1, { color: '#ffffff', size: 26, align: 'center', bold: true });
-
-                this.sdk.text("YouTube TV", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Recherchez et regardez vos vidéos YouTube en plein écran.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
-            } else if (i === this.games.length + 3) {
-                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
-                if (this.settingsIconLoaded) {
-                    this.sdk.ctx.drawImage(this.settingsIcon, x + (cardW - 92) / 2, y + 20 + (180 - 92) / 2, 92, 92);
-                } else {
-                    this.sdk.text('⚙', x + cardW / 2, y + 110, { color: theme.primary, size: 50, align: 'center', bold: true });
-                }
-                this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Gérez le volume, les thèmes et les mises à jour OTA.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.sdk.text(cart.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.wrapText(cart.desc, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else {
-                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
-                this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
-                this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+                const sysIndex = i - (numGames + numCustom);
+                if (sysIndex === 0) {
+                    // Catalogue HTML Launcher
+                    this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(6, 182, 212, 0.18)', 14);
+                    this.sdk.text('📦 CATALOGUE HTML', x + 35, y + 110, { color: '#06b6d4', size: 24, bold: true });
+                    this.sdk.text('IMPORTATION DE JEUX', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
-                this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText(`Informations sur ${CONSOLE_CONFIG.consoleName} v${CONSOLE_CONFIG.osVersion}.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                    this.sdk.text("Cartouche HTML", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                    this.wrapText("Importez ou installez n'importe quel fichier HTML/jeu dans la console.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                } else if (sysIndex === 1) {
+                    // Trophées
+                    this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(234, 179, 8, 0.15)', 14);
+                    this.sdk.text('🏆 TROPHÉES', x + 35, y + 110, { color: '#eab308', size: 26, bold: true });
+                    this.sdk.text('SUCCÈS & EXPLOITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                    this.sdk.text("Vos Succès", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                    this.wrapText("Consultez vos trophées débloqués sur la console.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                } else if (sysIndex === 2) {
+                    // YouTube
+                    this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(255, 0, 0, 0.18)', 14);
+                    this.sdk.text('▶ YOUTUBE TV', x + 35, y + 110, { color: '#ff0000', size: 26, bold: true });
+                    this.sdk.text('STREAMING & LO-FI', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                    this.sdk.text("Application YouTube", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                    this.wrapText("Regardez vos vidéos et musiques en streaming.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                } else if (this.sdk.settings.devMode && sysIndex === 3) {
+                    // Mode Développeur (A-T Dev Kit)
+                    this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(245, 158, 11, 0.18)', 14);
+                    this.sdk.text('🛠 DEV KIT', x + 35, y + 110, { color: '#f59e0b', size: 26, bold: true });
+                    this.sdk.text('OUTILS & LOGS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                    this.sdk.text("A-T Dev Kit", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                    this.wrapText("Moniteur HUD, console de logs et éditeur de code en direct.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                } else {
+                    const settingsOffset = this.sdk.settings.devMode ? 4 : 3;
+                    if (sysIndex === settingsOffset) {
+                        // Paramètres
+                        this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
+                        if (this.settingsIconLoaded) {
+                            this.sdk.ctx.drawImage(this.settingsIcon, x + (cardW - 92) / 2, y + 20 + (180 - 92) / 2, 92, 92);
+                        } else {
+                            this.sdk.text('⚙', x + cardW / 2, y + 110, { color: theme.primary, size: 50, align: 'center', bold: true });
+                        }
+                        this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                        this.wrapText("Gérez le volume, le mode dev et les mises à jour OTA.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                    } else {
+                        // À propos
+                        this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
+                        this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
+                        this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                        this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                        this.wrapText(`Informations sur ${CONSOLE_CONFIG.consoleName} v${CONSOLE_CONFIG.osVersion}.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                    }
+                }
             }
 
             this.sdk.ctx.restore();
@@ -651,30 +730,31 @@ export class ConsoleOS {
         this.drawTopBar(theme);
         this.drawNotification(theme);
 
-        this.sdk.text("PARAMÈTRES DU SYSTÈME & MISES À JOUR", 50, 135, { color: theme.text, size: 22, bold: true });
+        this.sdk.text("PARAMÈTRES DU SYSTÈME & MODE DÉVELOPPEUR", 50, 135, { color: theme.text, size: 22, bold: true });
 
         const currentVer = localStorage.getItem('at_installed_version') || CONSOLE_CONFIG.osVersion;
         const items = [
             { label: 'Volume Système', value: `${Math.round(this.sdk.settings.volume * 100)}%` },
             { label: 'Musique Ambiance OS', value: this.sdk.settings.ambientMusic ? 'ACTIVÉE' : 'DÉSACTIVÉE' },
             { label: 'Thème Graphique', value: theme.name },
+            { label: 'Mode Développeur', value: this.sdk.settings.devMode ? 'ACTIVÉ' : 'DÉSACTIVÉ' },
             { label: 'Mise à jour du Système (OTA)', value: `Rechercher (v${currentVer}) ↻` }
         ];
 
         items.forEach((item, idx) => {
-            const y = 185 + idx * 78;
+            const y = 175 + idx * 72;
             const selected = idx === this.settingIndex;
 
-            this.sdk.rect(50, y, w - 100, 64, theme.bgCard, 12);
-            if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 70, theme.primary, 2, 14);
+            this.sdk.rect(50, y, w - 100, 60, theme.bgCard, 12);
+            if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 66, theme.primary, 2, 14);
 
-            this.sdk.text(item.label, 80, y + 32, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
+            this.sdk.text(item.label, 80, y + 30, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
             
-            const displayVal = idx === 3 ? `[ ${item.value} ]` : `< ${item.value} >`;
-            this.sdk.text(displayVal, w - 80, y + 32, { color: idx === 3 && selected ? theme.primary : theme.text, size: 17, align: 'right', bold: selected });
+            const displayVal = idx === 4 ? `[ ${item.value} ]` : `< ${item.value} >`;
+            this.sdk.text(displayVal, w - 80, y + 30, { color: idx === 4 && selected ? theme.primary : theme.text, size: 17, align: 'right', bold: selected });
         });
 
-        this.sdk.text("[[▲/▼]] Choisir   [[◀/▶ / Entrée]] Modifier ou Lancer   [[Échap / B]] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+        this.sdk.text("[[▲/▼]] Choisir   [[◀/▶ / Entrée]] Modifier   [[Échap / B]] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
     drawCatalog() {
@@ -684,12 +764,12 @@ export class ConsoleOS {
         this.drawBackground(theme);
         this.drawTopBar(theme);
 
-        this.sdk.text("CATALOGUE DE JEUX ET EXTENSIONS", 50, 135, { color: theme.text, size: 22, bold: true });
+        this.sdk.text("CATALOGUE ET GESTION DES CARTOUCHES HTML", 50, 135, { color: theme.text, size: 22, bold: true });
 
         this.sdk.rect(50, 200, w - 100, 100, theme.bgCard, 14);
         this.sdk.strokeRect(50, 200, w - 100, 100, theme.primary, 2, 14);
-        this.sdk.text(`📦 PACK MODULES OFFICIELS v${CONSOLE_CONFIG.osVersion}`, 80, 235, { color: theme.primary, size: 20, bold: true });
-        this.sdk.text("Jeux natifs, client YouTube TV complet et système OTA prêts à l'emploi.", 80, 265, { color: theme.textMuted, size: 15 });
+        this.sdk.text(`📦 LAUNCHER HTML v${CONSOLE_CONFIG.osVersion}`, 80, 235, { color: theme.primary, size: 20, bold: true });
+        this.sdk.text("Installez vos fichiers HTML et jeux directement dans le carrousel principal de la console.", 80, 265, { color: theme.textMuted, size: 15 });
 
         this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
@@ -705,19 +785,20 @@ export class ConsoleOS {
 
         const list = [
             { id: 'first_boot', title: '🏆 Premier Démarrage', desc: 'Allumer la console A-T pour la première fois.' },
-            { id: 'gamer', title: '🎮 Pilote Virtuel', desc: 'Lancer et jouer à un jeu de la bibliothèque.' }
+            { id: 'gamer', title: '🎮 Pilote Virtuel', desc: 'Lancer et jouer à un jeu de la bibliothèque.' },
+            { id: 'dev_master', title: '🛠 Développeur Prodige', desc: 'Explorer le Mode Développeur / A-T Dev Kit.' }
         ];
 
         list.forEach((t, idx) => {
-            const y = 190 + idx * 85;
+            const y = 185 + idx * 75;
             const unlocked = !!this.trophies[t.id];
 
-            this.sdk.rect(50, y, w - 100, 70, theme.bgCard, 12);
-            this.sdk.strokeRect(50, y, w - 100, 70, unlocked ? '#eab308' : theme.borderCard, unlocked ? 2 : 1, 12);
+            this.sdk.rect(50, y, w - 100, 64, theme.bgCard, 12);
+            this.sdk.strokeRect(50, y, w - 100, 64, unlocked ? '#eab308' : theme.borderCard, unlocked ? 2 : 1, 12);
 
-            this.sdk.text(t.title, 80, y + 25, { color: unlocked ? '#eab308' : theme.textMuted, size: 18, bold: true });
-            this.sdk.text(t.desc, 80, y + 50, { color: theme.textMuted, size: 14 });
-            this.sdk.text(unlocked ? 'DÉBLOQUÉ' : 'VERROUILLÉ', w - 80, y + 35, { color: unlocked ? '#eab308' : theme.textMuted, size: 14, align: 'right', bold: true });
+            this.sdk.text(t.title, 80, y + 22, { color: unlocked ? '#eab308' : theme.textMuted, size: 17, bold: true });
+            this.sdk.text(t.desc, 80, y + 45, { color: theme.textMuted, size: 13 });
+            this.sdk.text(unlocked ? 'DÉBLOQUÉ' : 'VERROUILLÉ', w - 80, y + 32, { color: unlocked ? '#eab308' : theme.textMuted, size: 14, align: 'right', bold: true });
         });
 
         this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
@@ -733,7 +814,7 @@ export class ConsoleOS {
         this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName} v${CONSOLE_CONFIG.osVersion}`, 50, 135, { color: theme.text, size: 22, bold: true });
 
         const lines = [
-            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName} (YouTube TV & OTA Edition)`,
+            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName} (HTML Launcher & Dev Mode Edition)`,
             `Version OS installée : v${localStorage.getItem('at_installed_version') || CONSOLE_CONFIG.osVersion}`,
             `Créateur / Studio : ${CONSOLE_CONFIG.studioName}`,
             `Plateforme de publication : ${CONSOLE_CONFIG.targetStore}`,

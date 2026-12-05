@@ -1,125 +1,161 @@
-/**
- * SYSTÈME BIOS & DÉMARRAGE (A-T v2.2)
- * Initialise le matériel virtuel, le SDK, le terminal noyau et gère
- * la séquence de démarrage (Boot Sequence) avec support du mode Custom Firmware.
- */
+// system/bios.js
 import { CONSOLE_CONFIG } from '../config.js';
 import { ConsoleSDK } from './sdk.js';
 import { ConsoleOS } from './os.js';
 import { initKernelTerminal } from './kernel_term.js';
+import { openLumaMenu, getLumaConfig } from './luma_menu.js';
 
-window.addEventListener('DOMContentLoaded', async () => {
-    // 1. Initialisation de l'élément Canvas principal
-    const canvas = document.getElementById('console-screen');
-    if (!canvas) {
-        console.error("Canvas de console introuvable !");
-        return;
+class ConsoleBIOS {
+    constructor() {
+        this.canvas = document.getElementById('console-screen');
+        this.sdk = new ConsoleSDK(this.canvas);
+        this.os = null;
+        this.state = 'OFF';
+        this.bootTimer = 0;
+        this.bootDuration = 120;
+        this.shiftHeld = false;
+
+        initKernelTerminal();
+
+        const isCFW = localStorage.getItem('at_jailbroken') === 'true';
+        const luma = getLumaConfig();
+        const activeName = (isCFW && luma.customName) ? luma.customName : CONSOLE_CONFIG.consoleName;
+        const titleSuffix = isCFW ? ' [LUMA CFW]' : '';
+
+        document.title = `${activeName}${titleSuffix} - ${CONSOLE_CONFIG.consoleTagline}`;
+        const nameEl = document.getElementById('power-console-name');
+        if (nameEl) nameEl.textContent = `${activeName}${titleSuffix}`;
+
+        this.logoImage = new Image();
+        this.logoLoaded = false;
+        this.logoImage.onload = () => { this.logoLoaded = true; };
+        this.logoImage.src = './logo.png';
+
+        this.registerServiceWorker();
+        this.bindPowerButton();
     }
 
-    // 2. Initialisation du SDK d'affichage et d'entrées
-    const sdk = new ConsoleSDK(canvas);
-
-    // 3. Appel du terminal noyau optionnel (kernel_term.js)
-    try {
-        if (typeof initKernelTerminal === 'function') {
-            initKernelTerminal(sdk);
+    registerServiceWorker() {
+        if ('serviceWorker' in navigator) {
+            navigator.serviceWorker.register('./sw.js').catch(() => {});
         }
-    } catch (e) {
-        console.warn("Terminal noyau non initialisé :", e);
     }
 
-    // 4. Vérification du mode Custom Firmware (Jailbreak)
-    const isJailbroken = localStorage.getItem('at_jailbroken') === 'true';
-    const bgBootColor = isJailbroken ? '#050a08' : '#030712';
-    const consoleTitleColor = isJailbroken ? '#00ff66' : '#ffffff';
-    const subtitleText = isJailbroken 
-        ? "CUSTOM FIRMWARE UNLOCKED // ROOT ACCESS" 
-        : CONSOLE_CONFIG.consoleTagline;
+    bindPowerButton() {
+        const btn = document.getElementById('btn-power-on');
+        const overlay = document.getElementById('power-overlay');
 
-    // 5. Chargement de l'image du logo de démarrage
-    const logoImg = new Image();
-    let logoLoaded = false;
-    logoImg.onload = () => { logoLoaded = true; };
-    logoImg.src = './logo.png';
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Shift') this.shiftHeld = true;
+            if (this.state === 'OFF' && (e.code === 'Enter' || e.code === 'Space')) start();
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'Shift') this.shiftHeld = false;
+        });
 
-    // 6. Gestionnaire de démarrage interactif (Écran Power ON / Splash Screen)
-    const powerOverlay = document.getElementById('power-overlay');
-    const powerBtn = document.getElementById('btn-power-on');
-
-    let bootFinished = false;
-
-    const startSystem = () => {
-        if (bootFinished) return;
-        bootFinished = true;
-
-        sdk.initAudio();
-        sdk.playTone(523.25, 0.15, 'sine'); // Do5
-        setTimeout(() => sdk.playTone(659.25, 0.15, 'sine'), 120); // Mi5
-        setTimeout(() => sdk.playTone(783.99, 0.30, 'sine'), 240); // Sol5
-
-        if (powerOverlay) {
-            powerOverlay.classList.add('hidden');
-            setTimeout(() => powerOverlay.remove(), 500);
-        }
-
-        // 7. Initialisation et lancement de l'OS principal
-        const os = new ConsoleOS(sdk);
-
-        // 8. Boucle principale du jeu / système à 60 FPS
-        let lastTime = performance.now();
-        const mainLoop = (currentTime) => {
-            const dt = (currentTime - lastTime) / 1000;
-            lastTime = currentTime;
-
-            sdk.updateInputs();
-            os.update(dt);
-            os.draw();
-
-            requestAnimationFrame(mainLoop);
+        const start = () => {
+            this.sdk.initAudio();
+            overlay.classList.add('hidden');
+            const isCFW = localStorage.getItem('at_jailbroken') === 'true';
+            if (isCFW && this.shiftHeld) {
+                openLumaMenu(() => this.startBoot());
+            } else {
+                this.startBoot();
+            }
         };
 
-        requestAnimationFrame(mainLoop);
-    };
-
-    if (powerBtn) {
-        powerBtn.addEventListener('click', startSystem);
+        btn.addEventListener('click', start);
     }
 
-    // Affichage de l'animation de démarrage du BIOS en attendant l'allumage
-    let bootAnimTimer = 0;
-    const biosSplashLoop = () => {
-        if (bootFinished) return;
+    playBootSound() {
+        const isCFW = localStorage.getItem('at_jailbroken') === 'true';
+        const luma = getLumaConfig();
+        const notes = (isCFW && luma.customIntro) ? [220, 330, 440, 659.25, 880] : [330, 440, 554.37, 659.25, 880];
+        notes.forEach((freq, i) => {
+            setTimeout(() => {
+                this.sdk.playTone(freq, 0.4, (isCFW && luma.customIntro) ? 'triangle' : 'sine');
+            }, i * 80);
+        });
+    }
 
-        bootAnimTimer += 0.03;
-        sdk.clear(bgBootColor);
+    startBoot() {
+        if (!this.logoLoaded) {
+            setTimeout(() => this.startBoot(), 50);
+            return;
+        }
+        this.state = 'BOOTING';
+        this.bootTimer = 0;
+        this.playBootSound();
+        this.loop();
+    }
 
-        const cx = sdk.width / 2;
-        const cy = sdk.height / 2;
+    updateAndDrawBoot() {
+        const w = this.sdk.width;
+        const h = this.sdk.height;
+        const isCFW = localStorage.getItem('at_jailbroken') === 'true';
+        const luma = getLumaConfig();
+        const useCustomIntro = isCFW && luma.customIntro;
+        const activeName = (isCFW && luma.customName) ? luma.customName : CONSOLE_CONFIG.consoleName;
 
-        // Affichage du Logo centré et proportionné
-        if (logoLoaded) {
-            const size = 110;
-            const floatOffset = Math.sin(bootAnimTimer * 2) * 8;
-            sdk.ctx.drawImage(logoImg, cx - size / 2, cy - size / 2 - 30 + floatOffset, size, size);
+        this.sdk.clear(useCustomIntro ? '#050a08' : '#FFFFFF');
+
+        const progress = this.bootTimer / this.bootDuration;
+        let alpha = progress < 0.25 ? progress / 0.25 : (progress > 0.75 ? (1 - progress) / 0.25 : 1);
+
+        this.sdk.ctx.save();
+        this.sdk.ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+
+        if (this.logoLoaded) {
+            const imgRatio = this.logoImage.width / this.logoImage.height;
+            const screenRatio = w / h;
+            let drawW, drawH;
+            if (imgRatio > screenRatio) {
+                drawW = w * 0.75;
+                drawH = drawW / imgRatio;
+            } else {
+                drawH = h * 0.65;
+                drawW = drawH * imgRatio;
+            }
+            this.sdk.ctx.drawImage(this.logoImage, (w - drawW) / 2, (h - drawH) / 2 - 20, drawW, drawH);
         }
 
-        // Titre de la console et sous-titre dynamique (CFW ou Standard)
-        sdk.text(CONSOLE_CONFIG.consoleName, cx, cy + 60, {
-            color: consoleTitleColor,
-            size: 32,
+        this.sdk.text(activeName, w / 2, h - 90, {
+            color: useCustomIntro ? '#00ff66' : '#0f172a',
+            size: 28,
             align: 'center',
             bold: true
         });
 
-        sdk.text(subtitleText, cx, cy + 105, {
-            color: isJailbroken ? '#00cc55' : '#64748b',
-            size: 14,
-            align: 'center',
-            bold: isJailbroken
-        });
+        if (isCFW) {
+            this.sdk.text('LUMA CFW v3.2 // [SHIFT] POUR CONFIGURER', w / 2, h - 55, {
+                color: '#00ccff',
+                size: 14,
+                align: 'center',
+                bold: true
+            });
+        }
 
-        requestAnimationFrame(biosSplashLoop);
-    };
+        this.sdk.ctx.restore();
 
-    requestAnimationFrame(biosSplashLoop);
+        this.bootTimer++;
+        if (this.bootTimer >= this.bootDuration) {
+            this.os = new ConsoleOS(this.sdk);
+            this.state = 'OS';
+        }
+    }
+
+    loop() {
+        this.sdk.updateInputs();
+        if (this.state === 'BOOTING') {
+            this.updateAndDrawBoot();
+        } else if (this.state === 'OS' && this.os) {
+            this.os.update();
+            this.os.draw();
+        }
+        requestAnimationFrame(() => this.loop());
+    }
+}
+
+window.addEventListener('DOMContentLoaded', () => {
+    new ConsoleBIOS();
 });

@@ -1,14 +1,16 @@
 import { CONSOLE_CONFIG } from '../config.js';
 import { NeonPulseGame } from '../games/neon_pulse.js';
 import { OrbitDashGame } from '../games/orbit_dash.js';
+import { YouTubeApp } from '../apps/youtube.js';
 
 export class ConsoleOS {
     constructor(sdk) {
         this.sdk = sdk;
-        this.mode = 'HOME'; // HOME, SETTINGS, LEGAL, CATALOG, TROPHIES, GAME
+        this.mode = 'HOME';
         this.selectedIndex = 0;
         this.settingIndex = 0;
         this.activeGame = null;
+        this.activeApp = null;
         this.pauseMenuOpen = false;
         this.pauseIndex = 0;
         this.scrollX = 0;
@@ -42,11 +44,9 @@ export class ConsoleOS {
         this.settingsIcon.onload = () => { this.settingsIconLoaded = true; };
         this.settingsIcon.src = './settings.png';
 
-        // Système de Données Joueur, Temps de jeu & Trophées
         this.loadUserData();
         this.checkTrophy('first_boot');
 
-        // Musique d'ambiance Web Audio API (OS Ambient Synth)
         this.ambientOsc1 = null;
         this.ambientOsc2 = null;
         this.ambientGain = null;
@@ -71,8 +71,7 @@ export class ConsoleOS {
             }
         ];
 
-        // Total éléments du Menu Principal : Jeux (2) + Catalogue + Trophées + Paramètres + À propos = 6
-        this.totalHomeItems = this.games.length + 4;
+        this.totalHomeItems = this.games.length + 5;
         this.gameStartTime = 0;
         this.notification = null;
         this.notifTimer = 0;
@@ -123,11 +122,11 @@ export class ConsoleOS {
 
     showNotification(msg) {
         this.notification = msg;
-        this.notifTimer = 240; // ~4 secondes à 60 FPS
+        this.notifTimer = 240;
     }
 
     startAmbientMusic() {
-        if (this.ambientPlaying || !this.sdk.settings.ambientMusic || !this.sdk.audioCtx) return;
+        if (this.ambientPlaying || !this.sdk.settings.ambientMusic || !this.sdk.audioCtx || this.activeApp) return;
         try {
             const ctx = this.sdk.audioCtx;
             this.ambientGain = ctx.createGain();
@@ -136,11 +135,11 @@ export class ConsoleOS {
 
             this.ambientOsc1 = ctx.createOscillator();
             this.ambientOsc1.type = 'sine';
-            this.ambientOsc1.frequency.setValueAtTime(130.81, ctx.currentTime); // Do3
+            this.ambientOsc1.frequency.setValueAtTime(130.81, ctx.currentTime);
 
             this.ambientOsc2 = ctx.createOscillator();
             this.ambientOsc2.type = 'triangle';
-            this.ambientOsc2.frequency.setValueAtTime(196.00, ctx.currentTime); // Sol3
+            this.ambientOsc2.frequency.setValueAtTime(196.00, ctx.currentTime);
 
             this.ambientOsc1.connect(this.ambientGain);
             this.ambientOsc2.connect(this.ambientGain);
@@ -175,6 +174,8 @@ export class ConsoleOS {
     }
 
     update() {
+        if (this.activeApp) return;
+
         this.animTimer += 0.02;
 
         for (const p of this.particles) {
@@ -187,7 +188,6 @@ export class ConsoleOS {
 
         if (this.notifTimer > 0) this.notifTimer--;
 
-        // Gestion Musique d'ambiance OS
         if (this.mode === 'HOME' && this.sdk.settings.ambientMusic) {
             if (!this.ambientPlaying) this.startAmbientMusic();
         } else {
@@ -243,6 +243,9 @@ export class ConsoleOS {
             } else if (this.selectedIndex === this.games.length + 1) {
                 this.mode = 'TROPHIES';
             } else if (this.selectedIndex === this.games.length + 2) {
+                this.stopAmbientMusic();
+                this.activeApp = new YouTubeApp(this);
+            } else if (this.selectedIndex === this.games.length + 3) {
                 this.settingIndex = 0;
                 this.mode = 'SETTINGS';
             } else {
@@ -314,7 +317,7 @@ export class ConsoleOS {
 
         if (this.pauseMenuOpen) {
             if (this.sdk.justPressed('UP') || this.sdk.justPressed('DOWN')) {
-                this.pauseIndex = (this.pauseIndex + 1) % 4; // 4 options : Reprendre, Volume, Redémarrer, Quitter
+                this.pauseIndex = (this.pauseIndex + 1) % 4;
                 this.sdk.playTone(450, 0.05, 'sine');
             }
             const change = this.sdk.justPressed('RIGHT') ? 1 : (this.sdk.justPressed('LEFT') ? -1 : 0);
@@ -328,12 +331,10 @@ export class ConsoleOS {
                 if (this.pauseIndex === 0) {
                     this.pauseMenuOpen = false;
                 } else if (this.pauseIndex === 2) {
-                    // Redémarrer le jeu
                     const gameMeta = this.games.find(g => g.id === this.currentGameId);
                     if (gameMeta) this.activeGame = gameMeta.create(this.sdk);
                     this.pauseMenuOpen = false;
                 } else if (this.pauseIndex === 3) {
-                    // Enregistrer le temps de jeu
                     const elapsed = Math.floor((Date.now() - this.gameStartTime) / 1000);
                     this.playtime[this.currentGameId] = (this.playtime[this.currentGameId] || 0) + elapsed;
                     this.saveUserData();
@@ -420,7 +421,7 @@ export class ConsoleOS {
         this.drawTopBar(theme);
         this.drawNotification(theme);
 
-        this.sdk.text("BIBLIOTHÈQUE, CATALOGUE & SYSTÈME", 50, 145, { color: theme.textMuted, size: 14, bold: true });
+        this.sdk.text("BIBLIOTHÈQUE, APPLICATIONS & SYSTÈME", 50, 145, { color: theme.textMuted, size: 14, bold: true });
 
         this.sdk.ctx.save();
         this.sdk.ctx.translate(-Math.round(this.scrollX), 0);
@@ -462,7 +463,6 @@ export class ConsoleOS {
                 this.sdk.text(game.title, x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText(game.desc, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length) {
-                // Carte Catalogue
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(6, 182, 212, 0.15)', 14);
                 this.sdk.text('📦 CATALOGUE', x + 35, y + 110, { color: '#06b6d4', size: 26, bold: true });
                 this.sdk.text('EXTENSIONS & JEUX', x + 35, y + 145, { color: theme.textMuted, size: 12 });
@@ -470,7 +470,6 @@ export class ConsoleOS {
                 this.sdk.text("Catalogue A-T", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText("Explorez et activez de nouveaux modules et mini-jeux.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length + 1) {
-                // Carte Trophées
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(234, 179, 8, 0.15)', 14);
                 this.sdk.text('🏆 TROPHÉES', x + 35, y + 110, { color: '#eab308', size: 26, bold: true });
                 this.sdk.text('SUCCÈS & EXPLOITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
@@ -478,7 +477,13 @@ export class ConsoleOS {
                 this.sdk.text("Vos Succès", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText("Consultez vos trophées débloqués sur la console.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length + 2) {
-                // Paramètres
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(255, 0, 0, 0.15)', 14);
+                this.sdk.text('▶ YOUTUBE', x + 35, y + 110, { color: '#ff0000', size: 26, bold: true });
+                this.sdk.text('STREAMING & LO-FI', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+
+                this.sdk.text("Application YouTube", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.wrapText("Regardez vos vidéos et écoutez vos musiques en streaming.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+            } else if (i === this.games.length + 3) {
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
                 if (this.settingsIconLoaded) {
                     this.sdk.ctx.drawImage(this.settingsIcon, x + (cardW - 92) / 2, y + 20 + (180 - 92) / 2, 92, 92);
@@ -488,13 +493,12 @@ export class ConsoleOS {
                 this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText("Gérez le volume, la musique d'ambiance et les thèmes.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else {
-                // À propos
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
                 this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
                 this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText(`Informations sur ${CONSOLE_CONFIG.consoleName} v2.0.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.wrapText(`Informations sur ${CONSOLE_CONFIG.consoleName} v2.1.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             }
 
             this.sdk.ctx.restore();
@@ -544,8 +548,8 @@ export class ConsoleOS {
 
         this.sdk.rect(50, 200, w - 100, 100, theme.bgCard, 14);
         this.sdk.strokeRect(50, 200, w - 100, 100, theme.primary, 2, 14);
-        this.sdk.text("📦 PACK MODULES OFFICIELS v2.0", 80, 235, { color: theme.primary, size: 20, bold: true });
-        this.sdk.text("Tous les jeux natifs sont installés et prêts à l'emploi (Neon Pulse & Orbit Dash).", 80, 265, { color: theme.textMuted, size: 15 });
+        this.sdk.text("📦 PACK MODULES OFFICIELS v2.1", 80, 235, { color: theme.primary, size: 20, bold: true });
+        this.sdk.text("Jeux natifs, applications intégrées (YouTube) et modules prêts à l'emploi.", 80, 265, { color: theme.textMuted, size: 15 });
 
         this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
@@ -586,10 +590,10 @@ export class ConsoleOS {
         this.drawBackground(theme);
         this.drawTopBar(theme);
 
-        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName} v2.0`, 50, 135, { color: theme.text, size: 22, bold: true });
+        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName} v2.1`, 50, 135, { color: theme.text, size: 22, bold: true });
 
         const lines = [
-            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName} (Next-Gen Edition)`,
+            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName} (YouTube Edition)`,
             `Version OS : ${CONSOLE_CONFIG.osVersion}`,
             `Créateur / Studio : ${CONSOLE_CONFIG.studioName}`,
             `Plateforme de publication : ${CONSOLE_CONFIG.targetStore}`,
@@ -622,7 +626,6 @@ export class ConsoleOS {
     }
 
     draw() {
-        // Mode Veille (Standby) activé après 60 secondes d'inactivité dans l'OS
         if (this.mode === 'HOME' && this.sdk.getIdleTime() > 60) {
             this.drawStandby();
             return;

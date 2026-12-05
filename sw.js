@@ -1,4 +1,4 @@
-const CACHE_NAME = 'at-console-v2.1';
+const CACHE_NAME = 'at-console-v2.2';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -12,7 +12,9 @@ const ASSETS_TO_CACHE = [
     './system/sdk.js',
     './games/neon_pulse.js',
     './games/orbit_dash.js',
-    './apps/youtube.js'
+    './apps/youtube.js',
+    './apps/html_launcher.js',
+    './apps/dev_mode.js'
 ];
 
 self.addEventListener('install', (event) => {
@@ -36,13 +38,11 @@ self.addEventListener('activate', (event) => {
 self.addEventListener('fetch', (event) => {
     const url = new URL(event.request.url);
 
-    // Exclusion stricte de version.json et des appels API externes (Piped/YouTube) du cache
     if (url.pathname.endsWith('version.json') || url.origin !== self.location.origin) {
         event.respondWith(fetch(event.request, { cache: 'no-store' }));
         return;
     }
 
-    // Stratégie 100 % Network First pour tous les fichiers locaux de la console
     event.respondWith(
         fetch(event.request, { cache: 'no-cache' })
             .then((networkResponse) => {

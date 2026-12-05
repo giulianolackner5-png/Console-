@@ -1,4 +1,4 @@
-const CACHE_NAME = 'at-console-v6';
+const CACHE_NAME = 'at-console-v2.1';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -34,8 +34,17 @@ self.addEventListener('activate', (event) => {
 });
 
 self.addEventListener('fetch', (event) => {
+    const url = new URL(event.request.url);
+
+    // Exclusion stricte de version.json et des appels API externes (Piped/YouTube) du cache
+    if (url.pathname.endsWith('version.json') || url.origin !== self.location.origin) {
+        event.respondWith(fetch(event.request, { cache: 'no-store' }));
+        return;
+    }
+
+    // Stratégie 100 % Network First pour tous les fichiers locaux de la console
     event.respondWith(
-        fetch(event.request)
+        fetch(event.request, { cache: 'no-cache' })
             .then((networkResponse) => {
                 if (networkResponse && networkResponse.status === 200 && networkResponse.type === 'basic') {
                     const responseClone = networkResponse.clone();

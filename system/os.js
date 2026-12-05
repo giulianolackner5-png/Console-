@@ -6,7 +6,7 @@ import { YouTubeApp } from '../apps/youtube.js';
 export class ConsoleOS {
     constructor(sdk) {
         this.sdk = sdk;
-        this.mode = 'HOME';
+        this.mode = 'HOME'; // HOME, SETTINGS, LEGAL, CATALOG, TROPHIES, GAME, UPDATING
         this.selectedIndex = 0;
         this.settingIndex = 0;
         this.activeGame = null;
@@ -75,6 +75,84 @@ export class ConsoleOS {
         this.gameStartTime = 0;
         this.notification = null;
         this.notifTimer = 0;
+
+        // Variables du Système OTA (Mise à jour automatique)
+        this.updateProgress = 0;
+        this.updateStatusText = '';
+        this.remoteVersionInfo = null;
+
+        // Vérification silencieuse des mises à jour au démarrage
+        this.checkForUpdates(true);
+    }
+
+    /**
+     * SYSTÈME DE MISE À JOUR AUTOMATIQUE (OTA)
+     */
+    async checkForUpdates(silent = false) {
+        if (!silent) {
+            this.showNotification('🔍 Recherche de mises à jour en ligne...');
+        }
+
+        try {
+            const response = await fetch(`./version.json?t=${Date.now()}`, { cache: 'no-store' });
+            if (!response.ok) throw new Error('Erreur réseau');
+            const data = await response.json();
+
+            const installedVersion = localStorage.getItem('at_installed_version') || CONSOLE_CONFIG.osVersion;
+
+            if (data.version && data.version !== installedVersion) {
+                this.remoteVersionInfo = data;
+                this.installUpdate(data);
+            } else if (!silent) {
+                this.showNotification(`✅ Système à jour (v${installedVersion})`);
+            }
+        } catch (err) {
+            if (!silent) {
+                this.showNotification('⚠️ Impossible de vérifier (Mode Hors-Ligne)');
+            }
+        }
+    }
+
+    async installUpdate(versionData) {
+        this.mode = 'UPDATING';
+        this.updateProgress = 15;
+        this.updateStatusText = `Nouvelle version ${versionData.version} détectée...`;
+        this.sdk.playTone(660, 0.15, 'sine');
+
+        await new Promise(r => setTimeout(r, 700));
+        this.updateProgress = 45;
+        this.updateStatusText = 'Nettoyage des anciens fichiers en cache...';
+
+        // 1. Suppression de tous les caches du navigateur
+        if ('caches' in window) {
+            try {
+                const keys = await caches.keys();
+                await Promise.all(keys.map(key => caches.delete(key)));
+            } catch (e) {}
+        }
+
+        await new Promise(r => setTimeout(r, 700));
+        this.updateProgress = 75;
+        this.updateStatusText = 'Mise à jour du Service Worker Xstore...';
+
+        // 2. Désinscription des anciens Service Workers
+        if ('serviceWorker' in navigator) {
+            try {
+                const registrations = await navigator.serviceWorker.getRegistrations();
+                await Promise.all(registrations.map(reg => reg.unregister()));
+            } catch (e) {}
+        }
+
+        await new Promise(r => setTimeout(r, 700));
+        this.updateProgress = 100;
+        this.updateStatusText = 'Installation terminée ! Redémarrage de la console...';
+        this.sdk.playTone(880, 0.25, 'sine');
+
+        // 3. Enregistrement de la version dans localStorage et rechargement forcé
+        localStorage.setItem('at_installed_version', versionData.version);
+
+        await new Promise(r => setTimeout(r, 900));
+        window.location.reload(true);
     }
 
     loadUserData() {
@@ -122,7 +200,7 @@ export class ConsoleOS {
 
     showNotification(msg) {
         this.notification = msg;
-        this.notifTimer = 240;
+        this.notifTimer = 260;
     }
 
     startAmbientMusic() {
@@ -174,7 +252,7 @@ export class ConsoleOS {
     }
 
     update() {
-        if (this.activeApp) return;
+        if (this.activeApp || this.mode === 'UPDATING') return;
 
         this.animTimer += 0.02;
 
@@ -256,13 +334,14 @@ export class ConsoleOS {
 
     updateSettings() {
         const themeKeys = Object.keys(CONSOLE_CONFIG.themes);
+        const totalSettings = 4; // Volume, Musique, Thème, Mise à jour OTA
 
         if (this.sdk.justPressed('DOWN')) {
-            this.settingIndex = (this.settingIndex + 1) % 3;
+            this.settingIndex = (this.settingIndex + 1) % totalSettings;
             this.sdk.playTone(480, 0.05, 'sine');
         }
         if (this.sdk.justPressed('UP')) {
-            this.settingIndex = (this.settingIndex - 1 + 3) % 3;
+            this.settingIndex = (this.settingIndex - 1 + totalSettings) % totalSettings;
             this.sdk.playTone(480, 0.05, 'sine');
         }
 
@@ -270,14 +349,21 @@ export class ConsoleOS {
         if (change !== 0) {
             if (this.settingIndex === 0) {
                 this.sdk.settings.volume = Math.max(0, Math.min(1, Math.round((this.sdk.settings.volume + change * 0.1) * 10) / 10));
+                this.sdk.saveSettings();
+                this.sdk.playTone(600, 0.06, 'sine');
             } else if (this.settingIndex === 1) {
                 this.sdk.settings.ambientMusic = !this.sdk.settings.ambientMusic;
+                this.sdk.saveSettings();
+                this.sdk.playTone(600, 0.06, 'sine');
             } else if (this.settingIndex === 2) {
                 const idx = (themeKeys.indexOf(this.sdk.settings.theme) + change + themeKeys.length) % themeKeys.length;
                 this.sdk.settings.theme = themeKeys[idx];
+                this.sdk.saveSettings();
+                this.sdk.playTone(600, 0.06, 'sine');
+            } else if (this.settingIndex === 3 && this.sdk.justPressed('A')) {
+                // Déclenchement manuel de la recherche ou réinstallation forcée OTA
+                this.checkForUpdates(false);
             }
-            this.sdk.saveSettings();
-            this.sdk.playTone(600, 0.06, 'sine');
         }
 
         if (this.sdk.justPressed('B') || this.sdk.justPressed('MENU')) {
@@ -407,9 +493,51 @@ export class ConsoleOS {
     drawNotification(theme) {
         if (this.notifTimer <= 0 || !this.notification) return;
         const w = this.sdk.width;
-        this.sdk.rect(w / 2 - 220, 85, 440, 44, theme.bgCard, 10);
-        this.sdk.strokeRect(w / 2 - 220, 85, 440, 44, theme.primary, 2, 10);
-        this.sdk.text(this.notification, w / 2, 107, { color: theme.text, size: 16, align: 'center', bold: true });
+        this.sdk.rect(w / 2 - 250, 85, 500, 44, theme.bgCard, 10);
+        this.sdk.strokeRect(w / 2 - 250, 85, 500, 44, theme.primary, 2, 10);
+        this.sdk.text(this.notification, w / 2, 107, { color: theme.text, size: 15, align: 'center', bold: true });
+    }
+
+    drawUpdatingScreen() {
+        const theme = this.sdk.getTheme();
+        const w = this.sdk.width;
+        const h = this.sdk.height;
+
+        this.sdk.clear('#050811');
+
+        if (this.miniLogoLoaded) {
+            this.sdk.ctx.drawImage(this.miniLogo, (w - 90) / 2, h / 2 - 140, 90, 90);
+        }
+
+        this.sdk.text(`MISE À JOUR SYSTÈME ${CONSOLE_CONFIG.consoleName}`, w / 2, h / 2 - 20, {
+            color: '#ffffff',
+            size: 26,
+            align: 'center',
+            bold: true
+        });
+
+        this.sdk.text(this.updateStatusText, w / 2, h / 2 + 20, {
+            color: theme.primary,
+            size: 16,
+            align: 'center'
+        });
+
+        // Barre de progression moderne
+        const barW = 460;
+        const barH = 14;
+        const barX = (w - barW) / 2;
+        const barY = h / 2 + 60;
+
+        this.sdk.rect(barX, barY, barW, barH, 'rgba(255, 255, 255, 0.12)', 7);
+        this.sdk.rect(barX, barY, Math.round((barW * this.updateProgress) / 100), barH, theme.primary, 7);
+
+        if (this.remoteVersionInfo && this.remoteVersionInfo.notes) {
+            this.sdk.text(`Nouveautés : ${this.remoteVersionInfo.notes}`, w / 2, h / 2 + 110, {
+                color: '#94a3b8',
+                size: 14,
+                align: 'center'
+            });
+        }
     }
 
     drawHome() {
@@ -477,12 +605,19 @@ export class ConsoleOS {
                 this.sdk.text("Vos Succès", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
                 this.wrapText("Consultez vos trophées débloqués sur la console.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length + 2) {
-                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(255, 0, 0, 0.15)', 14);
-                this.sdk.text('▶ YOUTUBE', x + 35, y + 110, { color: '#ff0000', size: 26, bold: true });
-                this.sdk.text('STREAMING & LO-FI', x + 35, y + 145, { color: theme.textMuted, size: 12 });
+                // Carte YouTube avec icône moderne rouge et blanc
+                this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(255, 0, 0, 0.18)', 14);
+                
+                // Dessin du badge iconique rouge et blanc YouTube
+                const badgeW = 84;
+                const badgeH = 58;
+                const bx = x + (cardW - badgeW) / 2;
+                const by = y + 20 + (180 - badgeH) / 2;
+                this.sdk.rect(bx, by, badgeW, badgeH, '#ff0000', 14);
+                this.sdk.text('▶', x + cardW / 2 + 2, by + badgeH / 2 + 1, { color: '#ffffff', size: 26, align: 'center', bold: true });
 
-                this.sdk.text("Application YouTube", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Regardez vos vidéos et écoutez vos musiques en streaming.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.sdk.text("YouTube TV", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
+                this.wrapText("Recherchez et regardez vos vidéos YouTube en plein écran.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else if (i === this.games.length + 3) {
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(99, 102, 241, 0.15)', 14);
                 if (this.settingsIconLoaded) {
@@ -491,14 +626,14 @@ export class ConsoleOS {
                     this.sdk.text('⚙', x + cardW / 2, y + 110, { color: theme.primary, size: 50, align: 'center', bold: true });
                 }
                 this.sdk.text("Configuration", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText("Gérez le volume, la musique d'ambiance et les thèmes.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.wrapText("Gérez le volume, les thèmes et les mises à jour OTA.", x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             } else {
                 this.sdk.rect(x + 20, y + 20, cardW - 40, 180, 'rgba(168, 85, 247, 0.15)', 14);
                 this.sdk.text('§ MENTIONS', x + 35, y + 110, { color: theme.secondary, size: 26, bold: true });
                 this.sdk.text('LICENCE & CRÉDITS', x + 35, y + 145, { color: theme.textMuted, size: 12 });
 
                 this.sdk.text("À propos", x + 30, y + 235, { color: theme.text, size: 22, bold: true });
-                this.wrapText(`Informations sur ${CONSOLE_CONFIG.consoleName} v2.1.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
+                this.wrapText(`Informations sur ${CONSOLE_CONFIG.consoleName} v${CONSOLE_CONFIG.osVersion}.`, x + 30, y + 270, cardW - 60, 20, 14, theme.textMuted);
             }
 
             this.sdk.ctx.restore();
@@ -514,27 +649,32 @@ export class ConsoleOS {
 
         this.drawBackground(theme);
         this.drawTopBar(theme);
+        this.drawNotification(theme);
 
-        this.sdk.text("PARAMÈTRES DU SYSTÈME", 50, 135, { color: theme.text, size: 22, bold: true });
+        this.sdk.text("PARAMÈTRES DU SYSTÈME & MISES À JOUR", 50, 135, { color: theme.text, size: 22, bold: true });
 
+        const currentVer = localStorage.getItem('at_installed_version') || CONSOLE_CONFIG.osVersion;
         const items = [
             { label: 'Volume Système', value: `${Math.round(this.sdk.settings.volume * 100)}%` },
             { label: 'Musique Ambiance OS', value: this.sdk.settings.ambientMusic ? 'ACTIVÉE' : 'DÉSACTIVÉE' },
-            { label: 'Thème Graphique', value: theme.name }
+            { label: 'Thème Graphique', value: theme.name },
+            { label: 'Mise à jour du Système (OTA)', value: `Rechercher (v${currentVer}) ↻` }
         ];
 
         items.forEach((item, idx) => {
-            const y = 190 + idx * 80;
+            const y = 185 + idx * 78;
             const selected = idx === this.settingIndex;
 
             this.sdk.rect(50, y, w - 100, 64, theme.bgCard, 12);
             if (selected) this.sdk.strokeRect(47, y - 3, w - 94, 70, theme.primary, 2, 14);
 
             this.sdk.text(item.label, 80, y + 32, { color: selected ? theme.primary : theme.text, size: 18, bold: true });
-            this.sdk.text(`< ${item.value} >`, w - 80, y + 32, { color: theme.text, size: 18, align: 'right', bold: selected });
+            
+            const displayVal = idx === 3 ? `[ ${item.value} ]` : `< ${item.value} >`;
+            this.sdk.text(displayVal, w - 80, y + 32, { color: idx === 3 && selected ? theme.primary : theme.text, size: 17, align: 'right', bold: selected });
         });
 
-        this.sdk.text("[[▲/▼]] Changer de ligne   [[◀/▶]] Modifier   [[Échap / B]] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
+        this.sdk.text("[[▲/▼]] Choisir   [[◀/▶ / Entrée]] Modifier ou Lancer   [[Échap / B]] Retour", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
 
     drawCatalog() {
@@ -548,8 +688,8 @@ export class ConsoleOS {
 
         this.sdk.rect(50, 200, w - 100, 100, theme.bgCard, 14);
         this.sdk.strokeRect(50, 200, w - 100, 100, theme.primary, 2, 14);
-        this.sdk.text("📦 PACK MODULES OFFICIELS v2.1", 80, 235, { color: theme.primary, size: 20, bold: true });
-        this.sdk.text("Jeux natifs, applications intégrées (YouTube) et modules prêts à l'emploi.", 80, 265, { color: theme.textMuted, size: 15 });
+        this.sdk.text(`📦 PACK MODULES OFFICIELS v${CONSOLE_CONFIG.osVersion}`, 80, 235, { color: theme.primary, size: 20, bold: true });
+        this.sdk.text("Jeux natifs, client YouTube TV complet et système OTA prêts à l'emploi.", 80, 265, { color: theme.textMuted, size: 15 });
 
         this.sdk.text("[[Échap / B]] Retour au menu principal", w / 2, this.sdk.height - 35, { color: theme.textMuted, size: 14, align: 'center' });
     }
@@ -590,14 +730,14 @@ export class ConsoleOS {
         this.drawBackground(theme);
         this.drawTopBar(theme);
 
-        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName} v2.1`, 50, 135, { color: theme.text, size: 22, bold: true });
+        this.sdk.text(`À PROPOS — ${CONSOLE_CONFIG.consoleName} v${CONSOLE_CONFIG.osVersion}`, 50, 135, { color: theme.text, size: 22, bold: true });
 
         const lines = [
-            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName} (YouTube Edition)`,
-            `Version OS : ${CONSOLE_CONFIG.osVersion}`,
+            `Console Virtuelle : ${CONSOLE_CONFIG.consoleName} (YouTube TV & OTA Edition)`,
+            `Version OS installée : v${localStorage.getItem('at_installed_version') || CONSOLE_CONFIG.osVersion}`,
             `Créateur / Studio : ${CONSOLE_CONFIG.studioName}`,
             `Plateforme de publication : ${CONSOLE_CONFIG.targetStore}`,
-            `Confidentialité : Fonctionnement 100% local, aucune donnée collectée.`,
+            `Confidentialité : Fonctionnement local, aucune donnée collectée.`,
             `Licence : Propriétaire - Tous droits réservés © ${CONSOLE_CONFIG.releaseYear} ${CONSOLE_CONFIG.studioName}.`
         ];
 
@@ -626,6 +766,11 @@ export class ConsoleOS {
     }
 
     draw() {
+        if (this.mode === 'UPDATING') {
+            this.drawUpdatingScreen();
+            return;
+        }
+
         if (this.mode === 'HOME' && this.sdk.getIdleTime() > 60) {
             this.drawStandby();
             return;

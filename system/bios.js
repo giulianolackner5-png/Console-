@@ -1,6 +1,7 @@
 import { CONSOLE_CONFIG } from '../config.js';
 import { ConsoleSDK } from './sdk.js';
 import { ConsoleOS } from './os.js';
+import { initKernelTerminal } from './kernel_term.js';
 
 class ConsoleBIOS {
     constructor() {
@@ -11,9 +12,15 @@ class ConsoleBIOS {
         this.bootTimer = 0;
         this.bootDuration = 120; // 2 secondes à 60 FPS
 
-        document.title = `${CONSOLE_CONFIG.consoleName} - ${CONSOLE_CONFIG.consoleTagline}`;
+        // Active le Terminal Kernel (Alt+T / Ctrl+T / Triple-tap coin haut droit)
+        initKernelTerminal();
+
+        const isCFW = localStorage.getItem('at_jailbroken') === 'true';
+        const titleSuffix = isCFW ? ' [CFW]' : '';
+
+        document.title = `${CONSOLE_CONFIG.consoleName}${titleSuffix} - ${CONSOLE_CONFIG.consoleTagline}`;
         const nameEl = document.getElementById('power-console-name');
-        if (nameEl) nameEl.textContent = CONSOLE_CONFIG.consoleName;
+        if (nameEl) nameEl.textContent = `${CONSOLE_CONFIG.consoleName}${titleSuffix}`;
 
         this.logoImage = new Image();
         this.logoLoaded = false;
@@ -47,16 +54,16 @@ class ConsoleBIOS {
     }
 
     playBootSound() {
-        const notes = [330, 440, 554.37, 659.25, 880];
+        const isCFW = localStorage.getItem('at_jailbroken') === 'true';
+        const notes = isCFW ? [220, 330, 440, 659.25, 880] : [330, 440, 554.37, 659.25, 880];
         notes.forEach((freq, i) => {
             setTimeout(() => {
-                this.sdk.playTone(freq, 0.4, 'sine');
+                this.sdk.playTone(freq, 0.4, isCFW ? 'triangle' : 'sine');
             }, i * 80);
         });
     }
 
     startBoot() {
-        // Sécurité : n'amorce le démarrage que si le logo est complètement chargé en mémoire
         if (!this.logoLoaded) {
             setTimeout(() => this.startBoot(), 50);
             return;
@@ -71,8 +78,10 @@ class ConsoleBIOS {
     updateAndDrawBoot() {
         const w = this.sdk.width;
         const h = this.sdk.height;
+        const isCFW = localStorage.getItem('at_jailbroken') === 'true';
 
-        this.sdk.clear('#FFFFFF');
+        // Fond noir cyber si jailbreaké, sinon fond blanc pur d'origine
+        this.sdk.clear(isCFW ? '#050a08' : '#FFFFFF');
 
         const progress = this.bootTimer / this.bootDuration;
         let alpha = 0;
@@ -88,7 +97,6 @@ class ConsoleBIOS {
         this.sdk.ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
 
         if (this.logoLoaded) {
-            // Calcul automatique du ratio 'contain' pour un affichage plein écran proportionné sans déformation
             const imgRatio = this.logoImage.width / this.logoImage.height;
             const screenRatio = w / h;
             let drawW, drawH, drawX, drawY;
@@ -107,11 +115,20 @@ class ConsoleBIOS {
         }
 
         this.sdk.text(CONSOLE_CONFIG.consoleName, w / 2, h - 90, {
-            color: '#0f172a',
+            color: isCFW ? '#00ff66' : '#0f172a',
             size: 28,
             align: 'center',
             bold: true
         });
+
+        if (isCFW) {
+            this.sdk.text('CUSTOM FIRMWARE UNLOCKED // ROOT ACCESS', w / 2, h - 55, {
+                color: '#00ccff',
+                size: 14,
+                align: 'center',
+                bold: true
+            });
+        }
 
         this.sdk.ctx.restore();
 

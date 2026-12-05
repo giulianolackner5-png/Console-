@@ -1,4 +1,4 @@
-const CACHE_NAME = 'at-console-v2.2';
+const CACHE_NAME = 'at-console-v3.2';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -10,6 +10,8 @@ const ASSETS_TO_CACHE = [
     './system/bios.js',
     './system/os.js',
     './system/sdk.js',
+    './system/recovery.js',
+    './system/luma_menu.js',
     './games/neon_pulse.js',
     './games/orbit_dash.js',
     './apps/youtube.js',

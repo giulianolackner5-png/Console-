@@ -1,4 +1,4 @@
-const CACHE_NAME = 'at-console-v5';
+const CACHE_NAME = 'at-console-v6';
 const ASSETS_TO_CACHE = [
     './',
     './index.html',
@@ -11,7 +11,8 @@ const ASSETS_TO_CACHE = [
     './system/os.js',
     './system/sdk.js',
     './games/neon_pulse.js',
-    './games/orbit_dash.js'
+    './games/orbit_dash.js',
+    './apps/youtube.js'
 ];
 
 self.addEventListener('install', (event) => {

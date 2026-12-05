@@ -1,4 +1,4 @@
 {
-  "version": "2.5.0",
-  "notes": "Kernel Terminal, Recovery Mode & CFW ???"
+  "version": "3.2.0",
+  "notes": "Mise à jour majeure v3.2 : Recovery local strict (.json), LumaCFW v3.2 avec Bouclier Anti-Ban (DNS.mitm/Stealth), et Core & Games Editor."
 }

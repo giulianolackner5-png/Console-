@@ -1,11 +1,11 @@
 /**
- * FICHIER DE CONFIGURATION CENTRALISÉ (A-T v2.1)
+ * FICHIER DE CONFIGURATION CENTRALISÉ (A-T v2.1.0)
  */
 export const CONSOLE_CONFIG = {
     consoleName: "A-T",
     consoleTagline: "NEXT-GEN WEB CONSOLE",
     studioName: "Atelier Horizon",
-    osVersion: "OS v2.1-XSTORE",
+    osVersion: "2.1.0",
     releaseYear: "2026",
     targetStore: "Xstore",
     

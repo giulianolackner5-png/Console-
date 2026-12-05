@@ -134,3 +134,172 @@ canvas#console-screen {
     transform: translateY(-2px);
     box-shadow: 0 15px 25px rgba(99, 102, 241, 0.5);
 }
+
+/* --- Application Native YouTube Overlay --- */
+#youtube-app-overlay {
+    position: absolute;
+    inset: 0;
+    background: #090d16;
+    z-index: 200;
+    display: flex;
+    flex-direction: column;
+    font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+    color: #f8fafc;
+    animation: fadeInApp 0.25s ease-out;
+}
+
+@keyframes fadeInApp {
+    from { opacity: 0; transform: scale(0.98); }
+    to { opacity: 1; transform: scale(1); }
+}
+
+.yt-header {
+    height: 70px;
+    background: #111827;
+    border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 0 24px;
+}
+
+.yt-brand {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 20px;
+    font-weight: 800;
+    letter-spacing: 1px;
+}
+
+.yt-logo-badge {
+    background: #ff0000;
+    color: white;
+    padding: 6px 12px;
+    border-radius: 8px;
+    font-size: 14px;
+    font-weight: bold;
+}
+
+.yt-search-bar {
+    display: flex;
+    gap: 10px;
+    flex: 1;
+    max-width: 600px;
+    margin: 0 40px;
+}
+
+.yt-search-input {
+    flex: 1;
+    background: rgba(255, 255, 255, 0.06);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+    border-radius: 10px;
+    padding: 10px 16px;
+    color: white;
+    font-size: 14px;
+    outline: none;
+}
+
+.yt-search-input:focus {
+    border-color: #ff0000;
+}
+
+.yt-btn {
+    background: #ff0000;
+    color: white;
+    border: none;
+    padding: 0 20px;
+    border-radius: 10px;
+    font-weight: bold;
+    cursor: pointer;
+    transition: background 0.2s;
+}
+
+.yt-btn:hover {
+    background: #cc0000;
+}
+
+.yt-btn-secondary {
+    background: rgba(255, 255, 255, 0.1);
+}
+
+.yt-btn-secondary:hover {
+    background: rgba(255, 255, 255, 0.2);
+}
+
+.yt-content {
+    flex: 1;
+    display: flex;
+    overflow: hidden;
+}
+
+.yt-sidebar {
+    width: 320px;
+    background: #0d1322;
+    border-right: 1px solid rgba(255, 255, 255, 0.08);
+    padding: 20px;
+    overflow-y: auto;
+}
+
+.yt-sidebar h3 {
+    font-size: 13px;
+    text-transform: uppercase;
+    color: #94a3b8;
+    margin-bottom: 14px;
+    letter-spacing: 1px;
+}
+
+.yt-playlist-item {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 10px 12px;
+    border-radius: 10px;
+    cursor: pointer;
+    transition: background 0.15s;
+    margin-bottom: 8px;
+}
+
+.yt-playlist-item:hover, .yt-playlist-item.active {
+    background: rgba(255, 255, 255, 0.08);
+}
+
+.yt-thumb-placeholder {
+    width: 50px;
+    height: 35px;
+    background: #1e293b;
+    border-radius: 6px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    color: #ff0000;
+    font-weight: bold;
+}
+
+.yt-video-info h4 {
+    font-size: 14px;
+    font-weight: 600;
+    color: #f8fafc;
+    margin-bottom: 2px;
+}
+
+.yt-video-info p {
+    font-size: 11px;
+    color: #94a3b8;
+}
+
+.yt-player-container {
+    flex: 1;
+    background: #000;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+}
+
+.yt-player-container iframe {
+    width: 100%;
+    height: 100%;
+    border: none;
+}

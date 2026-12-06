@@ -12,10 +12,14 @@ class ConsoleBIOS {
         this.os = null;
         this.state = 'OFF';
         this.bootTimer = 0;
-        this.bootDuration = 120;
+        this.bootDuration = 100;
         this.shiftHeld = false;
 
-        initKernelTerminal();
+        try {
+            initKernelTerminal();
+        } catch (e) {
+            console.warn('Terminal non chargé :', e);
+        }
 
         const isCFW = localStorage.getItem('at_jailbroken') === 'true';
         const luma = getLumaConfig();
@@ -28,7 +32,9 @@ class ConsoleBIOS {
 
         this.logoImage = new Image();
         this.logoLoaded = false;
+        this.logoError = false;
         this.logoImage.onload = () => { this.logoLoaded = true; };
+        this.logoImage.onerror = () => { this.logoError = true; };
         this.logoImage.src = './logo.png';
 
         this.registerServiceWorker();
@@ -45,17 +51,11 @@ class ConsoleBIOS {
         const btn = document.getElementById('btn-power-on');
         const overlay = document.getElementById('power-overlay');
 
-        window.addEventListener('keydown', (e) => {
-            if (e.key === 'Shift') this.shiftHeld = true;
-            if (this.state === 'OFF' && (e.code === 'Enter' || e.code === 'Space')) start();
-        });
-        window.addEventListener('keyup', (e) => {
-            if (e.key === 'Shift') this.shiftHeld = false;
-        });
-
         const start = () => {
-            this.sdk.initAudio();
-            overlay.classList.add('hidden');
+            if (this.state !== 'OFF') return;
+            try { this.sdk.initAudio(); } catch (e) {}
+            if (overlay) overlay.classList.add('hidden');
+
             const isCFW = localStorage.getItem('at_jailbroken') === 'true';
             if (isCFW && this.shiftHeld) {
                 openLumaMenu(() => this.startBoot());
@@ -64,25 +64,34 @@ class ConsoleBIOS {
             }
         };
 
-        btn.addEventListener('click', start);
-    }
+        if (btn) btn.addEventListener('click', start);
 
-    playBootSound() {
-        const isCFW = localStorage.getItem('at_jailbroken') === 'true';
-        const luma = getLumaConfig();
-        const notes = (isCFW && luma.customIntro) ? [220, 330, 440, 659.25, 880] : [330, 440, 554.37, 659.25, 880];
-        notes.forEach((freq, i) => {
-            setTimeout(() => {
-                this.sdk.playTone(freq, 0.4, (isCFW && luma.customIntro) ? 'triangle' : 'sine');
-            }, i * 80);
+        window.addEventListener('keydown', (e) => {
+            if (e.key === 'Shift') this.shiftHeld = true;
+            if (this.state === 'OFF' && (e.code === 'Enter' || e.code === 'Space')) {
+                e.preventDefault();
+                start();
+            }
+        });
+        window.addEventListener('keyup', (e) => {
+            if (e.key === 'Shift') this.shiftHeld = false;
         });
     }
 
+    playBootSound() {
+        try {
+            const isCFW = localStorage.getItem('at_jailbroken') === 'true';
+            const luma = getLumaConfig();
+            const notes = (isCFW && luma.customIntro) ? [220, 330, 440, 659.25, 880] : [330, 440, 554.37, 659.25, 880];
+            notes.forEach((freq, i) => {
+                setTimeout(() => {
+                    this.sdk.playTone(freq, 0.4, (isCFW && luma.customIntro) ? 'triangle' : 'sine');
+                }, i * 80);
+            });
+        } catch (e) {}
+    }
+
     startBoot() {
-        if (!this.logoLoaded) {
-            setTimeout(() => this.startBoot(), 50);
-            return;
-        }
         this.state = 'BOOTING';
         this.bootTimer = 0;
         this.playBootSound();
@@ -105,7 +114,7 @@ class ConsoleBIOS {
         this.sdk.ctx.save();
         this.sdk.ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
 
-        if (this.logoLoaded) {
+        if (this.logoLoaded && !this.logoError) {
             const imgRatio = this.logoImage.width / this.logoImage.height;
             const screenRatio = w / h;
             let drawW, drawH;
@@ -127,7 +136,7 @@ class ConsoleBIOS {
         });
 
         if (isCFW) {
-            this.sdk.text('LUMA CFW v3.2 // [SHIFT] POUR CONFIGURER', w / 2, h - 55, {
+            this.sdk.text('LUMA CFW // [SHIFT] POUR CONFIGURER', w / 2, h - 55, {
                 color: '#00ccff',
                 size: 14,
                 align: 'center',
